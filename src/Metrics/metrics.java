@@ -26,16 +26,24 @@ public class metrics {
     public static synchronized void recordLatency(long latency) {
         totalLatency += latency;
     }
-    public static int getTotalRequests() {
+    public static synchronized int getTotalRequests() {
         return totalRequests;
     }
 
-    public static int getCacheHits() {
+    public static synchronized int getCacheHits() {
         return cacheHits;
     }
 
-    public static int getCacheMisses() {
+    public static synchronized int getCacheMisses() {
         return cacheMisses;
+    }
+
+    public static synchronized double getAverageLatency() {
+        return totalRequests == 0 ? 0 : (totalLatency * 1.0) / totalRequests;
+    }
+
+    public static synchronized double getHitRatio() {
+        return totalRequests == 0 ? 0 : (cacheHits * 100.0) / totalRequests;
     }
   
     public static synchronized void printStats() {
@@ -46,13 +54,11 @@ public class metrics {
         System.out.println("Cache Hits: " + cacheHits);
         System.out.println("Cache Misses: " + cacheMisses);
 
-        double hitRatio = (totalRequests == 0) ? 0 :
-                (cacheHits * 100.0) / totalRequests;
+        double hitRatio = getHitRatio();
 
         System.out.println("Cache Hit Ratio: " + hitRatio + "%");
 
-        double avgLatency = (totalRequests == 0) ? 0 :
-                (totalLatency * 1.0) / totalRequests;
+        double avgLatency = getAverageLatency();
 
         System.out.println("Average Latency: " + avgLatency + " ms");
 

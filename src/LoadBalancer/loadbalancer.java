@@ -2,11 +2,16 @@ package LoadBalancer;
 
 import model.server;
 import model.request;
-import Routing.graph;
 import Routing.dijikstra;
+import Routing.graph;
+import monitoring.ServerSnapshot;
+import monitoring.SystemMonitor;
 import queue.RequestQueue;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 
 public class loadbalancer {
 
@@ -18,7 +23,6 @@ public class loadbalancer {
 
     private RequestQueue requestQueue;
 
- 
     public loadbalancer(graph network, RequestQueue queue) {
 
         serverQueue = new PriorityQueue<>();
@@ -38,8 +42,8 @@ public class loadbalancer {
     public void handleRequest(request req) {
 
         server chosenServer = null;
+        int bestScore = Integer.MAX_VALUE;
 
-      
         synchronized (this) {
 
             if (serverList.isEmpty()) {
@@ -47,21 +51,17 @@ public class loadbalancer {
                 return;
             }
 
-            int source = req.getRequestID() % network.getSize(); // dynamic source
-
+            int source = req.getRequestID() % network.getSize();
             Map<Integer, Integer> distances = router.shortestPath(network, source);
 
-            int bestScore = Integer.MAX_VALUE;
-
             for (server s : serverList) {
-
-                if (!s.isActive()) continue;
+                if (!s.isActive()) {
+                    continue;
+                }
 
                 int serverID = s.getserverID();
-
                 int latency = distances.getOrDefault(serverID, Integer.MAX_VALUE);
                 int load = s.getcurrentLoad();
-
                 int score = latency + (load * 5);
 
                 if (score < bestScore) {
@@ -71,43 +71,49 @@ public class loadbalancer {
             }
         }
 
-       
         if (chosenServer == null) {
-
-            System.out.println("⚠ No active server, retrying request: " + req);
+            System.out.println("No active server, retrying request: " + req);
+            SystemMonitor.logEvent("SERVER", "No active server available for " + req);
 
             if (req.getRetryCount() < 3) {
                 req.incrementRetry();
 
                 try {
-                    Thread.sleep(200); 
-                } catch (Exception e) {}
+                    Thread.sleep(200);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
 
                 requestQueue.addRequest(req);
             } else {
-                System.out.println("❌ Dropping request after max retries: " + req);
+                System.out.println("Dropping request after max retries: " + req);
+                SystemMonitor.logEvent("SERVER", "Dropped " + req + " after max retries");
             }
 
             return;
         }
 
-   
         System.out.println(req + " routed to Server " + chosenServer.getserverID());
+        SystemMonitor.logEvent(
+                "ROUTE",
+                req + " routed to Server " + chosenServer.getserverID() + " with score " + bestScore);
 
         chosenServer.increaseLoad();
 
+        try {
+            String result = chosenServer.processRequest(req.getRequestID());
+            System.out.println(result);
 
-        String result = chosenServer.processRequest(req.getRequestID());
-
-        System.out.println(result);
-
-       
-        if (Math.random() < 0.01) { 
-            chosenServer.failServer();
-            System.out.println("🚨 Server " + chosenServer.getserverID() + " FAILED!");
+            if (Math.random() < 0.01) {
+                chosenServer.failServer();
+                System.out.println("Server " + chosenServer.getserverID() + " FAILED!");
+                SystemMonitor.logEvent("SERVER",
+                        "Server " + chosenServer.getserverID() + " failed and entered recovery");
+            }
+        } finally {
+            chosenServer.decreaseLoad();
         }
 
-    
         synchronized (this) {
             serverQueue.remove(chosenServer);
             serverQueue.add(chosenServer);
@@ -121,5 +127,24 @@ public class loadbalancer {
         for (server s : serverQueue) {
             System.out.println(s);
         }
+    }
+
+    public synchronized List<ServerSnapshot> getServerSnapshots() {
+        List<ServerSnapshot> snapshots = new ArrayList<>();
+
+        for (server currentServer : serverList) {
+            snapshots.add(new ServerSnapshot(
+                    currentServer.getserverID(),
+                    currentServer.getcurrentLoad(),
+                    currentServer.getProcessedRequests(),
+                    currentServer.getServerCacheHits(),
+                    currentServer.getServerCacheMisses(),
+                    currentServer.getLastLatencyMillis(),
+                    currentServer.getCacheOccupancy(),
+                    currentServer.getCacheCapacity(),
+                    currentServer.isActive()));
+        }
+
+        return snapshots;
     }
 }
