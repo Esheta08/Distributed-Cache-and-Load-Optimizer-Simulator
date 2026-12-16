@@ -1,13 +1,27 @@
 package model;
 
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * A simulated client request. Lower priority numbers are served first (1 = most urgent);
+ * requests with equal priority are served in arrival order.
+ */
 public class request implements Comparable<request> {
 
-    private int requestID;
-    private int priority;
+    private static final AtomicLong SEQUENCE = new AtomicLong();
+
+    private final int requestID;
+    private final int priority;
+    private final long sequence;
 
     public request(int requestID, int priority) {
         this.requestID = requestID;
         this.priority = priority;
+        this.sequence = SEQUENCE.getAndIncrement();
+    }
+
+    public long getSequence() {
+        return sequence;
     }
 
     public int getRequestID() {
@@ -29,8 +43,12 @@ public class request implements Comparable<request> {
     }
     @Override
     public int compareTo(request other) {
-       
-        return this.priority - other.priority;
+        int byPriority = Integer.compare(this.priority, other.priority);
+        if (byPriority != 0) {
+            return byPriority;
+        }
+        // FIFO tie-break so equal-priority requests keep their arrival order.
+        return Long.compare(this.sequence, other.sequence);
     }
 
     @Override

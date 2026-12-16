@@ -37,7 +37,7 @@ public class server implements Comparable<server> {
 
     public void autoRecover() {
         Thread recoveryThread = new Thread(() -> {
-            while (true) {
+            while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(5000);
 
@@ -47,6 +47,8 @@ public class server implements Comparable<server> {
                         SystemMonitor.logEvent("SERVER", "Server " + serverID + " recovered and is healthy again");
                     }
 
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -142,8 +144,9 @@ public class server implements Comparable<server> {
 
         try {
             Thread.sleep(100);
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (InterruptedException e) {
+            // Keep the flag set so the worker loop sees it and exits.
+            Thread.currentThread().interrupt();
         }
 
         int result = requestId * 10;

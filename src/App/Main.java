@@ -64,7 +64,7 @@ public class Main {
         }
 
         System.out.println("\nServers initialized.\n");
-        SystemMonitor.logEvent("SYSTEM", "Three application servers were registered with the balancer");
+        SystemMonitor.logEvent("SYSTEM", "10 application servers were registered with the balancer");
 
         final DashBoard[] dashboard = new DashBoard[1];
         SwingUtilities.invokeLater(() -> dashboard[0] = new DashBoard(network, simulation));
@@ -76,19 +76,15 @@ public class Main {
         for (int i = 0; i < 6; i++) {
             executor.submit(() -> {
 
-                while (true) {
+                while (!Thread.currentThread().isInterrupted()) {
                     try {
-                        if (!requestQueue.isEmpty()) {
-                            request req = requestQueue.getNextRequest();
+                        // Blocks until work arrives: no polling, no artificial delay.
+                        request req = requestQueue.takeNextRequest();
+                        lb.handleRequest(req);
+                        System.out.println("---------------");
 
-                            if (req != null) {
-                                lb.handleRequest(req);
-                                System.out.println("---------------");
-                            }
-                        }
-
-                        Thread.sleep(300);
-
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -96,11 +92,15 @@ public class Main {
             });
         }
 
+        Runtime.getRuntime().addShutdownHook(new Thread(executor::shutdownNow, "worker-shutdown"));
+
         Thread metricsThread = new Thread(() -> {
-            while (true) {
+            while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(3000);
                     metrics.printStats();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -110,7 +110,7 @@ public class Main {
         metricsThread.start();
 
         Thread dashboardThread = new Thread(() -> {
-            while (true) {
+            while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(1000);
 
@@ -130,6 +130,8 @@ public class Main {
                         ));
                     }
 
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }

@@ -34,7 +34,7 @@ public class SimulationController {
         started = true;
 
         Thread simulationThread = new Thread(() -> {
-            while (true) {
+            while (!Thread.currentThread().isInterrupted()) {
                 try {
                     waitIfPaused();
 
@@ -42,13 +42,20 @@ public class SimulationController {
                     int priority = rand.nextInt(5) + 1;
 
                     request req = new request(id, priority);
-                    queue.addRequest(req);
 
-                    SystemMonitor.logEvent("REQUEST", "Queued Request " + id + " with priority " + priority);
-                    System.out.println("Generated Request -> ID: " + id + " Priority: " + priority);
+                    if (queue.addRequest(req)) {
+                        SystemMonitor.logEvent("REQUEST", "Queued Request " + id + " with priority " + priority);
+                        System.out.println("Generated Request -> ID: " + id + " Priority: " + priority);
+                    } else {
+                        SystemMonitor.logEvent("REQUEST", "Rejected Request " + id + ": queue full ("
+                                + queue.capacity() + ")");
+                        System.out.println("Queue full, rejected Request -> ID: " + id);
+                    }
 
                     Thread.sleep(Math.max(40, 1000 / requestsPerSecond));
 
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }

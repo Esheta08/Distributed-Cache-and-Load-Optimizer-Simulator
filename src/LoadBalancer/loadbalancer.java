@@ -60,7 +60,14 @@ public class loadbalancer {
                 }
 
                 int serverID = s.getserverID();
-                int latency = distances.getOrDefault(serverID, Integer.MAX_VALUE);
+                Integer latency = distances.get(serverID);
+
+                // Unreachable servers stay at MAX_VALUE; adding load to that would overflow
+                // to a negative score and make the unreachable server look like the best pick.
+                if (latency == null || latency == Integer.MAX_VALUE) {
+                    continue;
+                }
+
                 int load = s.getcurrentLoad();
                 int score = latency + (load * 5);
 
@@ -80,11 +87,15 @@ public class loadbalancer {
 
                 try {
                     Thread.sleep(200);
-                } catch (Exception e) {
-                    e.printStackTrace();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
 
-                requestQueue.addRequest(req);
+                if (!requestQueue.addRequest(req)) {
+                    System.out.println("Queue full, dropping retried request: " + req);
+                    SystemMonitor.logEvent("SERVER", "Dropped " + req + " on retry: queue full");
+                }
             } else {
                 System.out.println("Dropping request after max retries: " + req);
                 SystemMonitor.logEvent("SERVER", "Dropped " + req + " after max retries");
