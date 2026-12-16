@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class Main {
 
@@ -78,8 +79,9 @@ public class Main {
         SystemMonitor.logEvent("SYSTEM", SERVER_NODES.size() + " servers registered on nodes " + SERVER_NODES
                 + "; " + clientNodes.size() + " client entry nodes");
 
-        final DashBoard[] dashboard = new DashBoard[1];
-        SwingUtilities.invokeLater(() -> dashboard[0] = new DashBoard(network, simulation));
+        // Set on the Swing thread, read by the refresh thread: AtomicReference makes the write visible.
+        AtomicReference<DashBoard> dashboard = new AtomicReference<>();
+        SwingUtilities.invokeLater(() -> dashboard.set(new DashBoard(network, simulation)));
 
         simulation.startSimulation();
 
@@ -104,7 +106,10 @@ public class Main {
             });
         }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(executor::shutdownNow, "worker-shutdown"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            executor.shutdownNow();
+            lb.shutdown();
+        }, "worker-shutdown"));
 
         Thread metricsThread = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
@@ -126,8 +131,9 @@ public class Main {
                 try {
                     Thread.sleep(1000);
 
-                    if (dashboard[0] != null) {
-                        dashboard[0].update(new DashboardSnapshot(
+                    DashBoard current = dashboard.get();
+                    if (current != null) {
+                        current.update(new DashboardSnapshot(
                                 requestQueue.size(),
                                 requestQueue.capacity(),
                                 stats.snapshot(),

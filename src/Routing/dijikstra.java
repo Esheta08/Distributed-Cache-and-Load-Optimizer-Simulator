@@ -39,6 +39,11 @@ public class dijikstra {
             int currentServer = current.server;
             int currentDistance = current.distance;
 
+            // A shorter path to this node was already settled; this queue entry is stale.
+            if (currentDistance > distance.get(currentServer)) {
+                continue;
+            }
+
             for(graph.Edge edge : g.getNeighbors(currentServer)){
 
                 int neighbor = edge.destination;

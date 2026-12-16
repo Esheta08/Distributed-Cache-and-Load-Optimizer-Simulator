@@ -1,12 +1,17 @@
 package model;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import Cache.LFUCache;
 import monitoring.SystemMonitor;
 
-public class server implements Comparable<server> {
+/**
+ * A simulated server with its own cache. Passive: it starts no threads. Failure and recovery
+ * are driven by the load balancer.
+ */
+public class server {
 
     private final int serverID;
     private final AtomicInteger activeLoad;
@@ -16,7 +21,7 @@ public class server implements Comparable<server> {
     private final AtomicLong lastLatencyMillis;
 
     private final int capacity = 2;
-    private volatile boolean isActive = true;
+    private final AtomicBoolean active = new AtomicBoolean(true);
     private final LFUCache cache;
 
     public server(int serverID) {
@@ -27,35 +32,10 @@ public class server implements Comparable<server> {
         this.cacheMisses = new AtomicInteger(0);
         this.lastLatencyMillis = new AtomicLong(0);
         this.cache = new LFUCache(capacity);
-        autoRecover();
     }
 
     public int getserverID() {
         return serverID;
-    }
-
-    public void autoRecover() {
-        Thread recoveryThread = new Thread(() -> {
-            while (!Thread.currentThread().isInterrupted()) {
-                try {
-                    Thread.sleep(5000);
-
-                    if (!isActive) {
-                        isActive = true;
-                        System.out.println("Server " + serverID + " RECOVERED!");
-                        SystemMonitor.logEvent("SERVER", "Server " + serverID + " recovered and is healthy again");
-                    }
-
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
-        }, "server-recovery-" + serverID);
-
-        recoveryThread.setDaemon(true);
-        recoveryThread.start();
     }
 
     public int getcurrentLoad() {
@@ -87,7 +67,7 @@ public class server implements Comparable<server> {
     }
 
     public boolean isActive() {
-        return isActive;
+        return active.get();
     }
 
     public void increaseLoad() {
@@ -95,25 +75,18 @@ public class server implements Comparable<server> {
     }
 
     public void decreaseLoad() {
-        if (activeLoad.get() > 0) {
-            activeLoad.decrementAndGet();
-        }
+        // Atomic floor at zero; a separate check-then-decrement could race below zero.
+        activeLoad.updateAndGet(load -> Math.max(0, load - 1));
     }
 
-    public void fail() {
-        isActive = false;
+    /** Marks the server down. @return true if it was up (this call took it down). */
+    public boolean fail() {
+        return active.compareAndSet(true, false);
     }
 
-    public void recover() {
-        isActive = true;
-    }
-
-    public void failServer() {
-        isActive = false;
-    }
-
-    public void recoverServer() {
-        isActive = true;
+    /** Marks the server up. @return true if it was down. */
+    public boolean recover() {
+        return active.compareAndSet(false, true);
     }
 
     /** Records the end-to-end latency of the latest request this server completed. */
@@ -156,16 +129,11 @@ public class server implements Comparable<server> {
     }
 
     @Override
-    public int compareTo(server other) {
-        return Integer.compare(this.getcurrentLoad(), other.getcurrentLoad());
-    }
-
-    @Override
     public String toString() {
         return "Server " + serverID
                + " | Active load: " + activeLoad.get()
                + " | Processed: " + processedRequests.get()
-               + " | Active: " + isActive;
+               + " | Active: " + active.get();
     }
 }
 
