@@ -1,11 +1,11 @@
-package Metrics;
+package metrics;
 
 /**
- * Immutable, internally consistent view of {@link metrics} at one moment.
+ * Immutable, internally consistent view of {@link Metrics} at one moment.
  *
  * Counters are all-time totals. Latency figures cover the most recent completed requests
- * (see {@link metrics#LATENCY_WINDOW}); throughput covers the last few seconds
- * (see {@link metrics#THROUGHPUT_WINDOW_MILLIS}).
+ * (see {@link Metrics#LATENCY_WINDOW}); throughput covers the last few seconds
+ * (see {@link Metrics#THROUGHPUT_WINDOW_MILLIS}).
  */
 public class MetricsSnapshot {
 

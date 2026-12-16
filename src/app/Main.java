@@ -1,16 +1,16 @@
 
-package App;
+package app;
 
-import LoadBalancer.loadbalancer;
-import Metrics.metrics;
-import Routing.graph;
-import Simulation.SimulationController;
-import model.request;
-import model.server;
+import loadbalancer.LoadBalancer;
+import metrics.Metrics;
+import routing.Graph;
+import simulation.SimulationController;
+import model.Request;
+import model.Server;
 import monitoring.DashboardSnapshot;
 import monitoring.SystemMonitor;
 import queue.RequestQueue;
-import ui.DashBoard;
+import ui.Dashboard;
 
 import javax.swing.SwingUtilities;
 import java.util.ArrayList;
@@ -33,10 +33,10 @@ public class Main {
         System.out.println("===== Distributed Cache & Intelligent Load Optimizer =====\n");
         SystemMonitor.logEvent("SYSTEM", "Distributed Cache Load Optimizer boot sequence started");
 
-        graph network = new graph();
+        Graph network = new Graph();
 
         for (int i = 0; i < 10; i++) {
-            network.addServer(i);
+            network.addNode(i);
         }
 
         network.addConnection(0, 1, 4);
@@ -64,15 +64,15 @@ public class Main {
 
         network.displayGraph();
     
-        metrics stats = new metrics();
+        Metrics stats = new Metrics();
         RequestQueue requestQueue = new RequestQueue();
-        loadbalancer lb = new loadbalancer(network, requestQueue, stats);
-        List<Integer> clientNodes = new ArrayList<>(network.getServers());
+        LoadBalancer lb = new LoadBalancer(network, requestQueue, stats);
+        List<Integer> clientNodes = new ArrayList<>(network.getNodes());
         clientNodes.removeAll(SERVER_NODES);
         SimulationController simulation = new SimulationController(requestQueue, stats, clientNodes);
 
         for (int nodeId : SERVER_NODES) {
-            lb.addServer(new server(nodeId));
+            lb.addServer(new Server(nodeId));
         }
 
         System.out.println("\nServers on nodes " + SERVER_NODES + "; clients enter at nodes " + clientNodes + "\n");
@@ -80,8 +80,8 @@ public class Main {
                 + "; " + clientNodes.size() + " client entry nodes");
 
         // Set on the Swing thread, read by the refresh thread: AtomicReference makes the write visible.
-        AtomicReference<DashBoard> dashboard = new AtomicReference<>();
-        SwingUtilities.invokeLater(() -> dashboard.set(new DashBoard(network, simulation)));
+        AtomicReference<Dashboard> dashboard = new AtomicReference<>();
+        SwingUtilities.invokeLater(() -> dashboard.set(new Dashboard(network, simulation)));
 
         simulation.startSimulation();
 
@@ -93,7 +93,7 @@ public class Main {
                 while (!Thread.currentThread().isInterrupted()) {
                     try {
                         // Blocks until work arrives: no polling, no artificial delay.
-                        request req = requestQueue.takeNextRequest();
+                        Request req = requestQueue.takeNextRequest();
                         lb.handleRequest(req);
                         System.out.println("---------------");
 
@@ -131,7 +131,7 @@ public class Main {
                 try {
                     Thread.sleep(1000);
 
-                    DashBoard current = dashboard.get();
+                    Dashboard current = dashboard.get();
                     if (current != null) {
                         current.update(new DashboardSnapshot(
                                 requestQueue.size(),

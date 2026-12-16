@@ -1,13 +1,13 @@
 package queue;
 
-import model.request;
+import model.Request;
 import java.util.concurrent.PriorityBlockingQueue;
 
 public class RequestQueue {
 
     public static final int DEFAULT_CAPACITY = 100;
 
-    private final PriorityBlockingQueue<request> queue;
+    private final PriorityBlockingQueue<Request> queue;
     private final int capacity;
 
     public RequestQueue() {
@@ -27,7 +27,7 @@ public class RequestQueue {
      *
      * @return true if queued, false if the queue is full and the request was rejected
      */
-    public synchronized boolean addRequest(request req) {
+    public synchronized boolean addRequest(Request req) {
         // Producers are serialized by this lock and consumers only ever shrink the queue,
         // so the size check cannot be raced past the capacity.
         if (queue.size() >= capacity) {
@@ -38,12 +38,12 @@ public class RequestQueue {
     }
 
     /** Blocks until a request is available. */
-    public request takeNextRequest() throws InterruptedException {
+    public Request takeNextRequest() throws InterruptedException {
         return queue.take();
     }
 
     /** Returns the next request, or null if the queue is empty. */
-    public request getNextRequest() {
+    public Request getNextRequest() {
         return queue.poll();
     }
 

@@ -1,8 +1,8 @@
 package ui;
 
-import Routing.graph;
-import Simulation.SimulationController;
-import Metrics.MetricsSnapshot;
+import routing.Graph;
+import simulation.SimulationController;
+import metrics.MetricsSnapshot;
 import monitoring.DashboardSnapshot;
 import monitoring.ServerSnapshot;
 import monitoring.SystemEvent;
@@ -28,7 +28,6 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -51,7 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-public class DashBoard extends JFrame {
+public class Dashboard extends JFrame {
 
     private static final Color PAGE_TOP = new Color(6, 16, 30);
     private static final Color PAGE_MIDDLE = new Color(10, 29, 48);
@@ -105,8 +104,8 @@ public class DashBoard extends JFrame {
 
     private DashboardSnapshot latestSnapshot;
 
-    public DashBoard(graph network, SimulationController simulationController) {
-        this.networkNodes = new ArrayList<>(network.getServers());
+    public Dashboard(Graph network, SimulationController simulationController) {
+        this.networkNodes = new ArrayList<>(network.getNodes());
         Collections.sort(this.networkNodes);
         this.networkConnections = network.getConnections();
         this.simulationController = simulationController;
@@ -213,11 +212,11 @@ public class DashBoard extends JFrame {
         JLabel eyebrow = createMetaLabel("AUTONOMOUS SYSTEM CONTROL");
         JLabel title = new JLabel("Distributed Cache Load Balancer");
         title.setForeground(TEXT_PRIMARY);
-        title.setFont(new Font("Bahnschrift", Font.BOLD, 31));
+        title.setFont(Fonts.heading(31));
 
         JLabel subtitle = createBodyLabel(
-                "<html>Live observability for queue pressure, cache efficiency, server health, and routing behavior.</html>");
-        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 16));
+                "<html>Live observability for queue pressure, cache efficiency, Server health, and routing behavior.</html>");
+        subtitle.setFont(Fonts.body(16));
 
         left.add(eyebrow);
         left.add(Box.createVerticalStrut(10));
@@ -507,7 +506,7 @@ public class DashBoard extends JFrame {
 
         JLabel name = new JLabel("Server " + snapshot.getServerId());
         name.setForeground(TEXT_PRIMARY);
-        name.setFont(new Font("Bahnschrift", Font.BOLD, 21));
+        name.setFont(Fonts.heading(21));
 
         JLabel detail = createBodyLabel("Processed: " + snapshot.getProcessedRequests()
                 + " | Hit ratio: " + numberFormat.format(snapshot.getCacheHitRatio()) + "%");
@@ -618,7 +617,7 @@ public class DashBoard extends JFrame {
 
         JLabel type = createSmallChip(formatEventType(event.getType()), eventColor(event.getType()));
         JLabel message = createBodyLabel("<html>" + event.getMessage() + "</html>");
-        message.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        message.setFont(Fonts.body(13));
 
         middle.add(type);
         middle.add(Box.createVerticalStrut(8));
@@ -648,10 +647,10 @@ public class DashBoard extends JFrame {
         titleBlock.setLayout(new BoxLayout(titleBlock, BoxLayout.Y_AXIS));
         JLabel title = new JLabel("Server " + snapshot.getServerId());
         title.setForeground(TEXT_PRIMARY);
-        title.setFont(new Font("Bahnschrift", Font.BOLD, 26));
+        title.setFont(Fonts.heading(26));
         titleBlock.add(title);
         titleBlock.add(Box.createVerticalStrut(8));
-        titleBlock.add(createBodyLabel("Per-server load, cache, and latency breakdown."));
+        titleBlock.add(createBodyLabel("Per-Server load, cache, and latency breakdown."));
 
         JPanel statusBlock = new JPanel();
         statusBlock.setOpaque(false);
@@ -680,7 +679,7 @@ public class DashBoard extends JFrame {
         relatedPanel.setBorder(new EmptyBorder(18, 18, 18, 18));
 
         JLabel relatedTitle = createSectionTitle("Recent Related Events");
-        relatedTitle.setFont(new Font("Bahnschrift", Font.BOLD, 18));
+        relatedTitle.setFont(Fonts.heading(18));
         relatedPanel.add(relatedTitle, BorderLayout.NORTH);
 
         JPanel eventsPanel = new JPanel();
@@ -741,7 +740,7 @@ public class DashBoard extends JFrame {
         JLabel titleLabel = createMetaLabel(title.toUpperCase(Locale.ENGLISH));
         JLabel valueLabel = new JLabel(value);
         valueLabel.setForeground(TEXT_PRIMARY);
-        valueLabel.setFont(new Font("Bahnschrift", Font.BOLD, 20));
+        valueLabel.setFont(Fonts.heading(20));
 
         panel.add(titleLabel);
         panel.add(Box.createVerticalStrut(8));
@@ -760,28 +759,28 @@ public class DashBoard extends JFrame {
     private JLabel createSectionTitle(String text) {
         JLabel label = new JLabel(text);
         label.setForeground(TEXT_PRIMARY);
-        label.setFont(new Font("Bahnschrift", Font.BOLD, 22));
+        label.setFont(Fonts.heading(22));
         return label;
     }
 
     private JLabel createMetaLabel(String text) {
         JLabel label = new JLabel(text);
         label.setForeground(ACCENT_CYAN);
-        label.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 11));
+        label.setFont(Fonts.label(11));
         return label;
     }
 
     private JLabel createBodyLabel(String text) {
         JLabel label = new JLabel(text);
         label.setForeground(TEXT_SECONDARY);
-        label.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        label.setFont(Fonts.body(13));
         return label;
     }
 
     private JLabel createMiniValue(String text) {
         JLabel label = new JLabel(text);
         label.setForeground(TEXT_PRIMARY);
-        label.setFont(new Font("Bahnschrift", Font.BOLD, 15));
+        label.setFont(Fonts.heading(15));
         return label;
     }
 
@@ -791,7 +790,7 @@ public class DashBoard extends JFrame {
         label.setForeground(TEXT_PRIMARY);
         label.setBackground(new Color(22, 92, 118));
         label.setBorder(new EmptyBorder(7, 12, 7, 12));
-        label.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
+        label.setFont(Fonts.label(12));
         return label;
     }
 
@@ -801,7 +800,7 @@ public class DashBoard extends JFrame {
         label.setForeground(TEXT_PRIMARY);
         label.setBackground(background);
         label.setBorder(new EmptyBorder(5, 10, 5, 10));
-        label.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 11));
+        label.setFont(Fonts.label(11));
         return label;
     }
 
@@ -811,7 +810,7 @@ public class DashBoard extends JFrame {
         button.setForeground(TEXT_PRIMARY);
         button.setBackground(background);
         button.setBorder(new EmptyBorder(10, 18, 10, 18));
-        button.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 13));
+        button.setFont(Fonts.label(13));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }
@@ -822,7 +821,7 @@ public class DashBoard extends JFrame {
         button.setForeground(TEXT_PRIMARY);
         button.setBackground(new Color(26, 63, 96));
         button.setBorder(new EmptyBorder(8, 12, 8, 12));
-        button.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 12));
+        button.setFont(Fonts.label(12));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }
@@ -1031,15 +1030,15 @@ public class DashBoard extends JFrame {
 
             JLabel titleLabel = new JLabel(title);
             titleLabel.setForeground(TEXT_SECONDARY);
-            titleLabel.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 11));
+            titleLabel.setFont(Fonts.label(11));
 
             valueLabel = new JLabel("--");
             valueLabel.setForeground(TEXT_PRIMARY);
-            valueLabel.setFont(new Font("Bahnschrift", Font.BOLD, 28));
+            valueLabel.setFont(Fonts.heading(28));
 
             insightLabel = new JLabel("Awaiting live data");
             insightLabel.setForeground(TEXT_SECONDARY);
-            insightLabel.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+            insightLabel.setFont(Fonts.body(13));
 
             JPanel center = new JPanel();
             center.setOpaque(false);
@@ -1168,7 +1167,7 @@ public class DashBoard extends JFrame {
                 int labelX = (from[0] + to[0]) / 2;
                 int labelY = (from[1] + to[1]) / 2;
                 g2.setColor(new Color(209, 228, 246, 120));
-                g2.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+                g2.setFont(Fonts.body(11));
                 g2.drawString(String.valueOf(connection[2]), labelX, labelY);
             }
 
@@ -1194,11 +1193,11 @@ public class DashBoard extends JFrame {
                 g2.fillOval(point[0] - size / 2, point[1] - size / 2, size, size);
 
                 g2.setColor(TEXT_PRIMARY);
-                g2.setFont(new Font("Bahnschrift", Font.BOLD, 15));
+                g2.setFont(Fonts.heading(15));
                 g2.drawString(String.valueOf(nodeId), point[0] - 5, point[1] + 5);
 
                 if (managed) {
-                    g2.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+                    g2.setFont(Fonts.body(11));
                     g2.setColor(TEXT_SECONDARY);
                     g2.drawString(active ? server.getActiveLoad() + " active" : "recovering",
                             point[0] - 24,
@@ -1209,7 +1208,7 @@ public class DashBoard extends JFrame {
             }
 
             g2.setColor(TEXT_MUTED);
-            g2.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            g2.setFont(Fonts.body(12));
             g2.drawString("Bright nodes are servers (click for details); small dark nodes are client entry points.", 20, height - 10);
 
             g2.dispose();
@@ -1298,7 +1297,7 @@ public class DashBoard extends JFrame {
             drawRatioSeries(g2, ratioHistory, left, right, top, bottom, ACCENT_GREEN);
 
             g2.setColor(TEXT_MUTED);
-            g2.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+            g2.setFont(Fonts.body(11));
             g2.drawString("0", 4, bottom + 4);
             g2.drawString(String.valueOf(maxValue), 2, top + 4);
             g2.drawString("100%", right - 34, top + 4);
@@ -1309,7 +1308,7 @@ public class DashBoard extends JFrame {
         }
 
         private void drawLegend(Graphics2D g2, int left, int baseline) {
-            g2.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            g2.setFont(Fonts.body(12));
             g2.setColor(TEXT_SECONDARY);
             g2.drawString("Queue", left, baseline);
             g2.setColor(ACCENT_CYAN);

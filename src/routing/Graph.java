@@ -1,4 +1,4 @@
-package Routing;
+package routing;
 
 
 
@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public class graph {
+public class Graph {
 
     static class Edge {
 
@@ -24,7 +24,7 @@ public class graph {
 
     private Map<Integer, List<Edge>> adjacencyList;
 
-    public graph() {
+    public Graph() {
         adjacencyList = new HashMap<>();
     }
 
@@ -32,8 +32,8 @@ public class graph {
         return adjacencyList.size();
     }
 
-    public void addServer(int serverID) {
-        adjacencyList.putIfAbsent(serverID, new ArrayList<>());
+    public void addNode(int nodeId) {
+        adjacencyList.putIfAbsent(nodeId, new ArrayList<>());
     }
 
     public void addConnection(int source, int destination, int weight) {
@@ -41,11 +41,11 @@ public class graph {
         adjacencyList.get(destination).add(new Edge(source, weight));
     }
 
-    public List<Edge> getNeighbors(int serverID) {
-        return adjacencyList.getOrDefault(serverID, new ArrayList<>());
+    public List<Edge> getNeighbors(int nodeId) {
+        return adjacencyList.getOrDefault(nodeId, new ArrayList<>());
     }
 
-    public Set<Integer> getServers() {
+    public Set<Integer> getNodes() {
         return adjacencyList.keySet();
     }
 
@@ -74,11 +74,11 @@ public class graph {
 
         System.out.println("\nServer Network Topology:");
 
-        for (int server : adjacencyList.keySet()) {
-            System.out.print("Server " + server + " -> ");
+        for (int node : adjacencyList.keySet()) {
+            System.out.print("Node " + node + " -> ");
 
-            for (Edge edge : adjacencyList.get(server)) {
-                System.out.print("(Server " + edge.destination + ", latency " + edge.weight + ") ");
+            for (Edge edge : adjacencyList.get(node)) {
+                System.out.print("(Node " + edge.destination + ", latency " + edge.weight + ") ");
             }
 
             System.out.println();

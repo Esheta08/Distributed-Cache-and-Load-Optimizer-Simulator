@@ -7,23 +7,23 @@ import java.util.concurrent.atomic.AtomicLong;
  * requests with equal priority are served in arrival order. The origin node is the network
  * location the request enters from, independent of which key it asks for.
  */
-public class request implements Comparable<request> {
+public class Request implements Comparable<Request> {
 
     private static final AtomicLong SEQUENCE = new AtomicLong();
 
-    private final int requestID;
+    private final int requestId;
     private final int priority;
     private final int originNode;
     private final long sequence;
     private final long createdAtNanos;
 
-    public request(int requestID, int priority, int originNode) {
-        this(requestID, priority, originNode, System.nanoTime());
+    public Request(int requestId, int priority, int originNode) {
+        this(requestId, priority, originNode, System.nanoTime());
     }
 
     /** @param createdAtNanos creation time on the same clock the metrics use. */
-    public request(int requestID, int priority, int originNode, long createdAtNanos) {
-        this.requestID = requestID;
+    public Request(int requestId, int priority, int originNode, long createdAtNanos) {
+        this.requestId = requestId;
         this.priority = priority;
         this.originNode = originNode;
         this.sequence = SEQUENCE.getAndIncrement();
@@ -42,8 +42,8 @@ public class request implements Comparable<request> {
         return sequence;
     }
 
-    public int getRequestID() {
-        return requestID;
+    public int getRequestId() {
+        return requestId;
     }
 
     public int getPriority() {
@@ -60,7 +60,7 @@ public class request implements Comparable<request> {
         retryCount++;
     }
     @Override
-    public int compareTo(request other) {
+    public int compareTo(Request other) {
         int byPriority = Integer.compare(this.priority, other.priority);
         if (byPriority != 0) {
             return byPriority;
@@ -71,6 +71,6 @@ public class request implements Comparable<request> {
 
     @Override
     public String toString() {
-        return "Request " + requestID + " [Priority: " + priority + ", from node " + originNode + "]";
+        return "Request " + requestId + " [Priority: " + priority + ", from node " + originNode + "]";
     }
 }

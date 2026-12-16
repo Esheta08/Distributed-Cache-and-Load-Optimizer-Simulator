@@ -1,6 +1,6 @@
 package monitoring;
 
-import Metrics.MetricsSnapshot;
+import metrics.MetricsSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;

@@ -1,4 +1,4 @@
-package Metrics;
+package metrics;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
  * Thread-safe metrics for one simulation run. Create one instance per run and pass it to the
  * components that report into it; a fresh instance is a reset.
  */
-public class metrics {
+public class Metrics {
 
     /** Latency statistics are computed over this many most recent completed requests. */
     public static final int LATENCY_WINDOW = 1000;
@@ -39,12 +39,12 @@ public class metrics {
 
     private final Deque<Long> completionTimes = new ArrayDeque<>();
 
-    public metrics() {
+    public Metrics() {
         this(System::nanoTime);
     }
 
     /** @param nanoClock time source in nanoseconds; injectable so tests can control time. */
-    public metrics(LongSupplier nanoClock) {
+    public Metrics(LongSupplier nanoClock) {
         this.nanoClock = nanoClock;
         this.startNanos = nanoClock.getAsLong();
     }

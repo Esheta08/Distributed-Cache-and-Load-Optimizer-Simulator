@@ -1,16 +1,16 @@
-package Routing;
+package routing;
 
 import java.util.*;
 
-public class dijikstra {
+public class Dijkstra {
 
     static class Node implements Comparable<Node> {
 
-        int server;
+        int node;
         int distance;
 
-        public Node(int server, int distance) {
-            this.server = server;
+        public Node(int node, int distance) {
+            this.node = node;
             this.distance = distance;
         }
 
@@ -20,12 +20,12 @@ public class dijikstra {
         }
     }
 
-    public Map<Integer, Integer> shortestPath(graph g, int source) {
+    public Map<Integer, Integer> shortestPath(Graph g, int source) {
 
         Map<Integer, Integer> distance = new HashMap<>();
 
-        for(int server : g.getServers()){
-            distance.put(server, Integer.MAX_VALUE);
+        for(int node : g.getNodes()){
+            distance.put(node, Integer.MAX_VALUE);
         }
 
         distance.put(source, 0);
@@ -36,15 +36,15 @@ public class dijikstra {
         while(!pq.isEmpty()){
 
             Node current = pq.poll();
-            int currentServer = current.server;
+            int currentNode = current.node;
             int currentDistance = current.distance;
 
             // A shorter path to this node was already settled; this queue entry is stale.
-            if (currentDistance > distance.get(currentServer)) {
+            if (currentDistance > distance.get(currentNode)) {
                 continue;
             }
 
-            for(graph.Edge edge : g.getNeighbors(currentServer)){
+            for(Graph.Edge edge : g.getNeighbors(currentNode)){
 
                 int neighbor = edge.destination;
                 int weight = edge.weight;

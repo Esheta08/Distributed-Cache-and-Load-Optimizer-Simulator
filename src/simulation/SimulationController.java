@@ -1,7 +1,7 @@
-package Simulation;
+package simulation;
 
-import Metrics.metrics;
-import model.request;
+import metrics.Metrics;
+import model.Request;
 import monitoring.SystemMonitor;
 import queue.RequestQueue;
 
@@ -15,7 +15,7 @@ public class SimulationController {
     private static final int MAX_RATE = 25;
 
     private final RequestQueue queue;
-    private final metrics stats;
+    private final Metrics stats;
     private final List<Integer> originNodes;
     private final Random rand;
     private final Object pauseLock;
@@ -25,7 +25,7 @@ public class SimulationController {
     private volatile int requestsPerSecond;
 
     /** @param clientNodes network nodes requests enter from; each request picks one at random. */
-    public SimulationController(RequestQueue queue, metrics stats, List<Integer> clientNodes) {
+    public SimulationController(RequestQueue queue, Metrics stats, List<Integer> clientNodes) {
         this.queue = queue;
         this.stats = stats;
         this.originNodes = new ArrayList<>(clientNodes);
@@ -54,7 +54,7 @@ public class SimulationController {
                     // Where the request enters the network is independent of the key it asks for.
                     int origin = originNodes.get(rand.nextInt(originNodes.size()));
 
-                    request req = new request(id, priority, origin, stats.now());
+                    Request req = new Request(id, priority, origin, stats.now());
 
                     if (queue.addRequest(req)) {
                         SystemMonitor.logEvent("REQUEST", "Queued Request " + id + " with priority " + priority

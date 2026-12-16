@@ -1,10 +1,10 @@
-package LoadBalancer;
+package loadbalancer;
 
-import Metrics.metrics;
-import model.server;
-import model.request;
-import Routing.dijikstra;
-import Routing.graph;
+import metrics.Metrics;
+import model.Server;
+import model.Request;
+import routing.Dijkstra;
+import routing.Graph;
 import monitoring.ServerSnapshot;
 import monitoring.SystemMonitor;
 import queue.RequestQueue;
@@ -19,7 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-public class loadbalancer {
+public class LoadBalancer {
 
     /** How long a failed server stays down before it is brought back. */
     public static final long DEFAULT_RECOVERY_MILLIS = 5000;
@@ -28,22 +28,22 @@ public class loadbalancer {
     private static final double FAILURE_PROBABILITY = 0.01;
 
     // Read on every request, written only when servers are added: copy-on-write needs no lock.
-    private final List<server> serverList = new CopyOnWriteArrayList<>();
+    private final List<Server> serverList = new CopyOnWriteArrayList<>();
 
     // origin node -> (node -> shortest distance). The network is static, so this is computed once.
     private final Map<Integer, Map<Integer, Integer>> distanceTable;
 
     private final RequestQueue requestQueue;
-    private final metrics stats;
+    private final Metrics stats;
     private final long recoveryMillis;
     private final ScheduledExecutorService recoveryScheduler;
 
     /** The network must be fully built before the balancer is created; routes are precomputed here. */
-    public loadbalancer(graph network, RequestQueue queue, metrics stats) {
+    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats) {
         this(network, queue, stats, DEFAULT_RECOVERY_MILLIS);
     }
 
-    public loadbalancer(graph network, RequestQueue queue, metrics stats, long recoveryMillis) {
+    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats, long recoveryMillis) {
         this.requestQueue = queue;
         this.stats = stats;
         this.recoveryMillis = recoveryMillis;
@@ -56,18 +56,18 @@ public class loadbalancer {
         });
     }
 
-    private static Map<Integer, Map<Integer, Integer>> computeAllShortestPaths(graph network) {
-        dijikstra router = new dijikstra();
+    private static Map<Integer, Map<Integer, Integer>> computeAllShortestPaths(Graph network) {
+        Dijkstra router = new Dijkstra();
         Map<Integer, Map<Integer, Integer>> table = new HashMap<>();
 
-        for (int node : network.getServers()) {
+        for (int node : network.getNodes()) {
             table.put(node, Collections.unmodifiableMap(router.shortestPath(network, node)));
         }
 
         return Collections.unmodifiableMap(table);
     }
 
-    public void addServer(server server) {
+    public void addServer(Server server) {
         serverList.add(server);
     }
 
@@ -75,19 +75,19 @@ public class loadbalancer {
      * Takes a server down and schedules its recovery exactly {@code recoveryMillis} later.
      * Does nothing if the server is already down, so a pending recovery is never doubled up.
      */
-    public void failServer(server target) {
+    public void failServer(Server target) {
         if (!target.fail()) {
             return;
         }
 
-        System.out.println("Server " + target.getserverID() + " FAILED!");
-        SystemMonitor.logEvent("SERVER", "Server " + target.getserverID() + " failed; recovering in "
+        System.out.println("Server " + target.getServerId() + " FAILED!");
+        SystemMonitor.logEvent("SERVER", "Server " + target.getServerId() + " failed; recovering in "
                 + recoveryMillis + " ms");
 
         recoveryScheduler.schedule(() -> {
             target.recover();
-            System.out.println("Server " + target.getserverID() + " RECOVERED!");
-            SystemMonitor.logEvent("SERVER", "Server " + target.getserverID() + " recovered and is healthy again");
+            System.out.println("Server " + target.getServerId() + " RECOVERED!");
+            SystemMonitor.logEvent("SERVER", "Server " + target.getServerId() + " recovered and is healthy again");
         }, recoveryMillis, TimeUnit.MILLISECONDS);
     }
 
@@ -96,9 +96,9 @@ public class loadbalancer {
         recoveryScheduler.shutdownNow();
     }
 
-    public void handleRequest(request req) {
+    public void handleRequest(Request req) {
 
-        server chosenServer = null;
+        Server chosenServer = null;
         int bestScore = Integer.MAX_VALUE;
         int chosenNetworkLatency = 0;
 
@@ -110,12 +110,12 @@ public class loadbalancer {
         // An origin outside the network reaches nothing, which falls through to the retry path.
         Map<Integer, Integer> distances = distanceTable.getOrDefault(req.getOriginNode(), Map.of());
 
-        for (server s : serverList) {
+        for (Server s : serverList) {
             if (!s.isActive()) {
                 continue;
             }
 
-            Integer latency = distances.get(s.getserverID());
+            Integer latency = distances.get(s.getServerId());
 
             // Unreachable servers stay at MAX_VALUE; adding load to that would overflow
             // to a negative score and make the unreachable server look like the best pick.
@@ -123,7 +123,7 @@ public class loadbalancer {
                 continue;
             }
 
-            int load = s.getcurrentLoad();
+            int load = s.getCurrentLoad();
             int score = latency + (load * 5);
 
             if (score < bestScore) {
@@ -163,10 +163,10 @@ public class loadbalancer {
             return;
         }
 
-        System.out.println(req + " routed to Server " + chosenServer.getserverID());
+        System.out.println(req + " routed to Server " + chosenServer.getServerId());
         SystemMonitor.logEvent(
                 "ROUTE",
-                req + " routed to Server " + chosenServer.getserverID() + " with score " + bestScore);
+                req + " routed to Server " + chosenServer.getServerId() + " with score " + bestScore);
 
         chosenServer.increaseLoad();
 
@@ -183,7 +183,7 @@ public class loadbalancer {
             }
 
             long processingStart = stats.now();
-            boolean cacheHit = chosenServer.processRequest(req.getRequestID());
+            boolean cacheHit = chosenServer.processRequest(req.getRequestId());
             long completedAt = stats.now();
 
             // Queue wait runs from creation to the start of the hop, so it also covers retry
@@ -196,7 +196,7 @@ public class loadbalancer {
             long totalMillis = (queueWait + networkTime + processingTime) / 1_000_000;
             chosenServer.recordLatency(totalMillis);
             System.out.println((cacheHit ? "CACHE HIT" : "CACHE MISS") + " for " + req
-                    + " on Server " + chosenServer.getserverID() + " in " + totalMillis + " ms");
+                    + " on Server " + chosenServer.getServerId() + " in " + totalMillis + " ms");
 
             if (Math.random() < FAILURE_PROBABILITY) {
                 failServer(chosenServer);
@@ -210,7 +210,7 @@ public class loadbalancer {
 
         System.out.println("\nServer Status:");
 
-        for (server s : serverList) {
+        for (Server s : serverList) {
             System.out.println(s);
         }
     }
@@ -218,10 +218,10 @@ public class loadbalancer {
     public List<ServerSnapshot> getServerSnapshots() {
         List<ServerSnapshot> snapshots = new ArrayList<>();
 
-        for (server currentServer : serverList) {
+        for (Server currentServer : serverList) {
             snapshots.add(new ServerSnapshot(
-                    currentServer.getserverID(),
-                    currentServer.getcurrentLoad(),
+                    currentServer.getServerId(),
+                    currentServer.getCurrentLoad(),
                     currentServer.getProcessedRequests(),
                     currentServer.getServerCacheHits(),
                     currentServer.getServerCacheMisses(),
