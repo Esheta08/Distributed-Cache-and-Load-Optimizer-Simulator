@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -29,24 +30,39 @@ public class LoadBalancer {
 
     private final RequestQueue requestQueue;
     private final Metrics stats;
-    private final int loadWeight;
+    private final BalancingStrategy strategy;
     private final double failureProbability;
+    private final Random failureRandom;
     private final long recoveryMillis;
     private final ScheduledExecutorService recoveryScheduler;
 
     /**
-     * The network must be fully built before the balancer is created; routes are precomputed here.
+     * A balancer using the latency-aware strategy.
      *
-     * @param loadWeight         score added per request in flight on a server (score = latency + weight x load)
-     * @param failureProbability chance a server fails right after completing a request (0 disables failures)
-     * @param recoveryMillis     how long a failed server stays down
+     * @param loadWeight score added per request in flight on a server (score = latency + weight x load)
+     * @see #LoadBalancer(Graph, RequestQueue, Metrics, BalancingStrategy, double, long, Random)
      */
     public LoadBalancer(Graph network, RequestQueue queue, Metrics stats,
                         int loadWeight, double failureProbability, long recoveryMillis) {
+        this(network, queue, stats, Strategy.LATENCY_AWARE.create(loadWeight),
+                failureProbability, recoveryMillis, new Random());
+    }
+
+    /**
+     * The network must be fully built before the balancer is created; routes are precomputed here.
+     *
+     * @param strategy           picks among the servers that are up and reachable
+     * @param failureProbability chance a server fails right after completing a request (0 disables failures)
+     * @param recoveryMillis     how long a failed server stays down
+     * @param failureRandom      decides failures; seed it to make failures repeatable
+     */
+    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats, BalancingStrategy strategy,
+                        double failureProbability, long recoveryMillis, Random failureRandom) {
         this.requestQueue = queue;
         this.stats = stats;
-        this.loadWeight = loadWeight;
+        this.strategy = strategy;
         this.failureProbability = failureProbability;
+        this.failureRandom = failureRandom;
         this.recoveryMillis = recoveryMillis;
         this.distanceTable = computeAllShortestPaths(network);
 
@@ -69,6 +85,7 @@ public class LoadBalancer {
     }
 
     public void addServer(Server server) {
+        strategy.serverAdded(server);
         serverList.add(server);
     }
 
@@ -99,10 +116,6 @@ public class LoadBalancer {
 
     public void handleRequest(Request req) {
 
-        Server chosenServer = null;
-        int bestScore = Integer.MAX_VALUE;
-        int chosenNetworkLatency = 0;
-
         if (serverList.isEmpty()) {
             System.out.println("No servers available!");
             return;
@@ -111,30 +124,17 @@ public class LoadBalancer {
         // An origin outside the network reaches nothing, which falls through to the retry path.
         Map<Integer, Integer> distances = distanceTable.getOrDefault(req.getOriginNode(), Map.of());
 
+        List<BalancingStrategy.Candidate> candidates = new ArrayList<>(serverList.size());
         for (Server s : serverList) {
-            if (!s.isActive()) {
-                continue;
-            }
-
             Integer latency = distances.get(s.getServerId());
 
-            // Unreachable servers stay at MAX_VALUE; adding load to that would overflow
-            // to a negative score and make the unreachable server look like the best pick.
-            if (latency == null || latency == Integer.MAX_VALUE) {
-                continue;
-            }
-
-            int load = s.getCurrentLoad();
-            int score = latency + (load * loadWeight);
-
-            if (score < bestScore) {
-                bestScore = score;
-                chosenServer = s;
-                chosenNetworkLatency = latency;
+            // Unreachable servers stay at MAX_VALUE and are never offered to the strategy.
+            if (s.isActive() && latency != null && latency != Integer.MAX_VALUE) {
+                candidates.add(new BalancingStrategy.Candidate(s, latency));
             }
         }
 
-        if (chosenServer == null) {
+        if (candidates.isEmpty()) {
             System.out.println("No active server, retrying request: " + req);
             SystemMonitor.logEvent("SERVER", "No active server available for " + req);
 
@@ -164,10 +164,14 @@ public class LoadBalancer {
             return;
         }
 
+        BalancingStrategy.Candidate choice = strategy.choose(req, candidates);
+        Server chosenServer = choice.server();
+        int chosenNetworkLatency = choice.latencyMillis();
+
         System.out.println(req + " routed to Server " + chosenServer.getServerId());
         SystemMonitor.logEvent(
                 "ROUTE",
-                req + " routed to Server " + chosenServer.getServerId() + " with score " + bestScore);
+                req + " routed to Server " + chosenServer.getServerId() + " (" + chosenNetworkLatency + " ms away)");
 
         chosenServer.increaseLoad();
 
@@ -199,7 +203,7 @@ public class LoadBalancer {
             System.out.println((cacheHit ? "CACHE HIT" : "CACHE MISS") + " for " + req
                     + " on Server " + chosenServer.getServerId() + " in " + totalMillis + " ms");
 
-            if (failureProbability > 0 && Math.random() < failureProbability) {
+            if (failureProbability > 0 && failureRandom.nextDouble() < failureProbability) {
                 failServer(chosenServer);
             }
         } finally {

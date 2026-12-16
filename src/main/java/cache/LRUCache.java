@@ -2,7 +2,8 @@ package cache;
 
 import java.util.HashMap;
 
-public class LRUCache {
+/** Evicts the least recently used entry. */
+public class LRUCache implements Cache {
 
     class Node {
         int key;
@@ -47,6 +48,7 @@ public class LRUCache {
     }
 
 
+    @Override
     public synchronized int get(int key) {
 
         if (!map.containsKey(key)) {
@@ -62,6 +64,7 @@ public class LRUCache {
     }
 
 
+    @Override
     public synchronized void put(int key, int value) {
 
         if (capacity == 0) return;
@@ -92,5 +95,15 @@ public class LRUCache {
             map.put(key, newNode);
             insert(newNode);
         }
+    }
+
+    @Override
+    public synchronized int size() {
+        return map.size();
+    }
+
+    @Override
+    public int capacity() {
+        return capacity;
     }
 }

@@ -7,3 +7,6 @@ bin/
 
 # Maven build output
 target/
+
+# Benchmark output (default file name)
+benchmark-results.csv

@@ -1,5 +1,8 @@
 package config;
 
+import cache.CachePolicy;
+import loadbalancer.Strategy;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -10,9 +13,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * Validated simulator settings. Defaults come from {@code simulator.properties} on the
@@ -22,13 +27,17 @@ public record SimulationConfig(
         List<Link> links,
         List<Integer> serverNodes,
         int cacheCapacity,
+        CachePolicy cachePolicy,
+        Strategy strategy,
         int loadWeight,
         double failureProbability,
         long recoveryMillis,
         int queueCapacity,
         int workerThreads,
         int initialRatePerSecond,
-        int keyCount) {
+        int keyCount,
+        double zipfExponent,
+        Long seed) {
 
     public static final String DEFAULTS_RESOURCE = "/simulator.properties";
 
@@ -40,11 +49,34 @@ public record SimulationConfig(
     public record Link(int from, int to, int latencyMillis) {
     }
 
+    /**
+     * @param seed fixes the random traffic and failures so a run can be repeated; null means a
+     *             different run every time
+     */
     public SimulationConfig {
         links = List.copyOf(links);
         serverNodes = List.copyOf(serverNodes);
+        Objects.requireNonNull(cachePolicy, "cachePolicy");
+        Objects.requireNonNull(strategy, "strategy");
         validate(links, serverNodes, cacheCapacity, loadWeight, failureProbability, recoveryMillis,
                 queueCapacity, workerThreads, initialRatePerSecond, keyCount);
+        if (!(zipfExponent >= 0)) {
+            throw new IllegalArgumentException("generator.zipfExponent: must be >= 0, got " + zipfExponent);
+        }
+    }
+
+    /** This config with a different cache policy and balancing strategy. */
+    public SimulationConfig with(CachePolicy newPolicy, Strategy newStrategy) {
+        return new SimulationConfig(links, serverNodes, cacheCapacity, newPolicy, newStrategy, loadWeight,
+                failureProbability, recoveryMillis, queueCapacity, workerThreads, initialRatePerSecond,
+                keyCount, zipfExponent, seed);
+    }
+
+    /** This config with a fixed seed. */
+    public SimulationConfig withSeed(long newSeed) {
+        return new SimulationConfig(links, serverNodes, cacheCapacity, cachePolicy, strategy, loadWeight,
+                failureProbability, recoveryMillis, queueCapacity, workerThreads, initialRatePerSecond,
+                keyCount, zipfExponent, newSeed);
     }
 
     /** Bundled defaults only. */
@@ -67,13 +99,17 @@ public record SimulationConfig(
                 parseLinks(required(p, "network.links")),
                 parseIntList(p, "servers.nodes"),
                 parseInt(p, "servers.cacheCapacity"),
+                parseEnum(p, "servers.cachePolicy", CachePolicy::fromId),
+                parseEnum(p, "balancer.strategy", Strategy::fromId),
                 parseInt(p, "balancer.loadWeight"),
                 parseDouble(p, "balancer.failureProbability"),
                 parseLong(p, "balancer.recoveryMillis"),
                 parseInt(p, "queue.capacity"),
                 parseInt(p, "workers.threads"),
                 parseInt(p, "generator.ratePerSecond"),
-                parseInt(p, "generator.keyCount"));
+                parseInt(p, "generator.keyCount"),
+                parseDouble(p, "generator.zipfExponent"),
+                parseSeed(p, "generator.seed"));
     }
 
     /** Every node that appears in a link, in ascending order. */
@@ -249,6 +285,27 @@ public record SimulationConfig(
             return Long.parseLong(value);
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(key + ": \"" + value + "\" is not a whole number");
+        }
+    }
+
+    private static <T> T parseEnum(Properties p, String key, Function<String, T> fromId) {
+        try {
+            return fromId.apply(required(p, key));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(key + ": " + e.getMessage());
+        }
+    }
+
+    /** Blank or "random" means unseeded. */
+    private static Long parseSeed(Properties p, String key) {
+        String value = p.getProperty(key, "").trim();
+        if (value.isEmpty() || value.equalsIgnoreCase("random")) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + ": \"" + value + "\" is not a whole number or \"random\"");
         }
     }
 

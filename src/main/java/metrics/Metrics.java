@@ -11,7 +11,7 @@ import java.util.function.LongSupplier;
  */
 public class Metrics {
 
-    /** Latency statistics are computed over this many most recent completed requests. */
+    /** By default, latency statistics cover this many most recent completed requests. */
     public static final int LATENCY_WINDOW = 1000;
 
     /** Throughput is completions per second over this trailing window. */
@@ -29,11 +29,12 @@ public class Metrics {
     private int droppedRequests;
     private int retries;
 
-    // Ring buffers of the most recent LATENCY_WINDOW completions, all in nanoseconds.
-    private final long[] totalLatency = new long[LATENCY_WINDOW];
-    private final long[] queueWait = new long[LATENCY_WINDOW];
-    private final long[] network = new long[LATENCY_WINDOW];
-    private final long[] processing = new long[LATENCY_WINDOW];
+    // Ring buffers of the most recent latencyWindow completions, all in nanoseconds.
+    private final int latencyWindow;
+    private final long[] totalLatency;
+    private final long[] queueWait;
+    private final long[] network;
+    private final long[] processing;
     private int nextSlot;
     private int sampleCount;
 
@@ -45,8 +46,21 @@ public class Metrics {
 
     /** @param nanoClock time source in nanoseconds; injectable so tests can control time. */
     public Metrics(LongSupplier nanoClock) {
+        this(nanoClock, LATENCY_WINDOW);
+    }
+
+    /** @param latencyWindow how many most recent completions latency statistics cover */
+    public Metrics(LongSupplier nanoClock, int latencyWindow) {
+        if (latencyWindow < 1) {
+            throw new IllegalArgumentException("latencyWindow must be at least 1");
+        }
         this.nanoClock = nanoClock;
         this.startNanos = nanoClock.getAsLong();
+        this.latencyWindow = latencyWindow;
+        this.totalLatency = new long[latencyWindow];
+        this.queueWait = new long[latencyWindow];
+        this.network = new long[latencyWindow];
+        this.processing = new long[latencyWindow];
     }
 
     /** Current time on this instance's clock, in nanoseconds. */
@@ -72,8 +86,8 @@ public class Metrics {
         queueWait[nextSlot] = queueWaitNanos;
         network[nextSlot] = networkNanos;
         processing[nextSlot] = processingNanos;
-        nextSlot = (nextSlot + 1) % LATENCY_WINDOW;
-        sampleCount = Math.min(sampleCount + 1, LATENCY_WINDOW);
+        nextSlot = (nextSlot + 1) % latencyWindow;
+        sampleCount = Math.min(sampleCount + 1, latencyWindow);
 
         long completedAt = now();
         completionTimes.addLast(completedAt);

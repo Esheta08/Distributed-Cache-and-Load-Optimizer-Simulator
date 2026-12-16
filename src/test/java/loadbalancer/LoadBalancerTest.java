@@ -102,6 +102,23 @@ class LoadBalancerTest {
     }
 
     @Test
+    void routesWithTheGivenStrategy() {
+        LoadBalancer lb = new LoadBalancer(line(1, 50), new RequestQueue(10), new Metrics(),
+                Strategy.ROUND_ROBIN.create(LOAD_WEIGHT), NO_FAILURES, 5000, new java.util.Random(1));
+        created.add(lb);
+        Server near = new Server(0, CACHE);
+        Server far = new Server(2, CACHE);
+        lb.addServer(near);
+        lb.addServer(far);
+
+        lb.handleRequest(new Request(1, 1, 1));
+        lb.handleRequest(new Request(2, 1, 1));
+
+        assertEquals(1, near.getProcessedRequests());
+        assertEquals(1, far.getProcessedRequests(), "round-robin ignores the 50 ms distance");
+    }
+
+    @Test
     void measuresQueueNetworkAndProcessingTime() throws InterruptedException {
         Graph graph = new Graph();
         graph.addNode(0);

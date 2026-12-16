@@ -13,10 +13,23 @@ public class SystemMonitor {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final Deque<SystemEvent> RECENT_EVENTS = new ArrayDeque<>();
 
+    private static volatile boolean enabled = true;
+
     private SystemMonitor() {
     }
 
-    public static synchronized void logEvent(String type, String message) {
+    /** Turns event recording on or off (off for headless batch runs such as the benchmark). */
+    public static void setEnabled(boolean on) {
+        enabled = on;
+    }
+
+    public static void logEvent(String type, String message) {
+        if (enabled) {
+            record(type, message);
+        }
+    }
+
+    private static synchronized void record(String type, String message) {
         RECENT_EVENTS.addFirst(new SystemEvent(LocalTime.now().format(TIME_FORMATTER), type, message));
 
         while (RECENT_EVENTS.size() > MAX_EVENTS) {

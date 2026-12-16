@@ -3,7 +3,8 @@ package cache;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 
-public class LFUCache {
+/** Evicts the least frequently used entry; ties go to the least recently used. */
+public class LFUCache implements Cache {
 
     private int capacity;
     private int minFreq;
@@ -22,6 +23,7 @@ public class LFUCache {
         listMap = new HashMap<>();
     }
 
+    @Override
     public synchronized int get(int key) {
 
         if (!valueMap.containsKey(key)) {
@@ -42,6 +44,7 @@ public class LFUCache {
         return valueMap.get(key);
     }
 
+    @Override
     public synchronized void put(int key, int value) {
 
         if (capacity == 0) {
@@ -59,9 +62,6 @@ public class LFUCache {
 
             if (keys != null && !keys.isEmpty()) {
                 int evict = keys.iterator().next();
-                System.out.println("Evicting key " + evict
-                        + " | Frequency = " + minFreq
-                        + " (LFU + LRU tie-break)");
                 keys.remove(evict);
 
                 valueMap.remove(evict);
@@ -77,10 +77,12 @@ public class LFUCache {
         listMap.computeIfAbsent(1, k -> new LinkedHashSet<>()).add(key);
     }
 
+    @Override
     public synchronized int size() {
         return valueMap.size();
     }
 
+    @Override
     public int capacity() {
         return capacity;
     }

@@ -6,8 +6,7 @@ import loadbalancer.LoadBalancer;
 import metrics.Metrics;
 import routing.Graph;
 import simulation.SimulationController;
-import model.Request;
-import model.Server;
+import simulation.SimulationEngine;
 import monitoring.DashboardSnapshot;
 import monitoring.SystemMonitor;
 import queue.RequestQueue;
@@ -18,8 +17,6 @@ import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -50,64 +47,32 @@ public class Main {
         System.out.println("===== Distributed Cache & Intelligent Load Optimizer =====\n");
         SystemMonitor.logEvent("SYSTEM", "Distributed Cache Load Optimizer boot sequence started");
 
-        Graph network = new Graph();
-        for (int node : config.nodes()) {
-            network.addNode(node);
-        }
-        for (SimulationConfig.Link link : config.links()) {
-            network.addConnection(link.from(), link.to(), link.latencyMillis());
-        }
+        SimulationEngine engine = new SimulationEngine(config);
+        Graph network = engine.network();
+        Metrics stats = engine.metrics();
+        RequestQueue requestQueue = engine.queue();
+        LoadBalancer lb = engine.balancer();
+        SimulationController simulation = engine.generator();
 
         network.displayGraph();
 
-        Metrics stats = new Metrics();
-        RequestQueue requestQueue = new RequestQueue(config.queueCapacity());
-        LoadBalancer lb = new LoadBalancer(network, requestQueue, stats,
-                config.loadWeight(), config.failureProbability(), config.recoveryMillis());
         List<Integer> serverNodes = config.serverNodes();
         List<Integer> clientNodes = config.clientNodes();
-        SimulationController simulation = new SimulationController(requestQueue, stats, clientNodes,
-                config.keyCount(), config.initialRatePerSecond());
-
-        for (int nodeId : serverNodes) {
-            lb.addServer(new Server(nodeId, config.cacheCapacity()));
-        }
-
-        System.out.println("\nServers on nodes " + serverNodes + "; clients enter at nodes " + clientNodes + "\n");
+        System.out.println("\nServers on nodes " + serverNodes + "; clients enter at nodes " + clientNodes);
+        System.out.println("Cache: " + config.cachePolicy().id() + ", " + config.cacheCapacity()
+                + " entries per server | Strategy: " + config.strategy().id()
+                + " | Keys: " + config.keyCount() + ", Zipf exponent " + config.zipfExponent() + "\n");
         SystemMonitor.logEvent("SYSTEM", serverNodes.size() + " servers registered on nodes " + serverNodes
                 + "; " + clientNodes.size() + " client entry nodes");
+        SystemMonitor.logEvent("SYSTEM", "Cache policy " + config.cachePolicy().id()
+                + ", balancing strategy " + config.strategy().id());
 
         // Set on the Swing thread, read by the refresh thread: AtomicReference makes the write visible.
         AtomicReference<Dashboard> dashboard = new AtomicReference<>();
         SwingUtilities.invokeLater(() -> dashboard.set(new Dashboard(network, simulation)));
 
-        simulation.startSimulation();
-
-        ExecutorService executor = Executors.newFixedThreadPool(config.workerThreads());
-
-        for (int i = 0; i < config.workerThreads(); i++) {
-            executor.submit(() -> {
-
-                while (!Thread.currentThread().isInterrupted()) {
-                    try {
-                        // Blocks until work arrives: no polling, no artificial delay.
-                        Request req = requestQueue.takeNextRequest();
-                        lb.handleRequest(req);
-                        System.out.println("---------------");
-
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
-                }
-            });
-        }
-
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            executor.shutdownNow();
-            lb.shutdown();
-        }, "worker-shutdown"));
+        engine.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(engine::stop, "engine-shutdown"));
 
         Thread metricsThread = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {

@@ -103,6 +103,15 @@ class MetricsTest {
     }
 
     @Test
+    void customLatencyWindowKeepsThatManySamples() {
+        Metrics metrics = new Metrics(new AtomicLong()::get, 5000);
+        for (int i = 0; i < 3000; i++) {
+            metrics.recordCompletion(false, 0, 0, MS);
+        }
+        assertEquals(3000, metrics.snapshot().getLatencySampleCount());
+    }
+
+    @Test
     void emptySnapshotIsAllZero() {
         MetricsSnapshot s = new Metrics(new AtomicLong()::get).snapshot();
         assertEquals(0, s.getCompletedRequests());

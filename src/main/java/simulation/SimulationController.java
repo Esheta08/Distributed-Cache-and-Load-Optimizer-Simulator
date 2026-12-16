@@ -15,21 +15,30 @@ public class SimulationController {
     private final RequestQueue queue;
     private final Metrics stats;
     private final List<Integer> originNodes;
-    private final int keyCount;
+    private final ZipfDistribution keys;
     private final Random rand;
     private final Object pauseLock;
 
     private volatile boolean paused;
     private volatile boolean started;
+    private volatile Thread generatorThread;
     private volatile int requestsPerSecond;
+
+    /** Keys chosen uniformly, unseeded. */
+    public SimulationController(RequestQueue queue, Metrics stats, List<Integer> clientNodes,
+                                int keyCount, int initialRatePerSecond) {
+        this(queue, stats, clientNodes, keyCount, 0.0, initialRatePerSecond, new Random());
+    }
 
     /**
      * @param clientNodes          network nodes requests enter from; each request picks one at random
      * @param keyCount             requests ask for keys 1..keyCount
+     * @param zipfExponent         key popularity skew: 0 = uniform, larger = a few keys dominate
      * @param initialRatePerSecond starting generator rate
+     * @param random               drives keys, priorities and origins; seed it to replay the same traffic
      */
     public SimulationController(RequestQueue queue, Metrics stats, List<Integer> clientNodes,
-                                int keyCount, int initialRatePerSecond) {
+                                int keyCount, double zipfExponent, int initialRatePerSecond, Random random) {
         this.queue = queue;
         this.stats = stats;
         this.originNodes = new ArrayList<>(clientNodes);
@@ -39,8 +48,8 @@ public class SimulationController {
         if (keyCount < 1) {
             throw new IllegalArgumentException("keyCount must be at least 1");
         }
-        this.keyCount = keyCount;
-        this.rand = new Random();
+        this.rand = random;
+        this.keys = new ZipfDistribution(keyCount, zipfExponent, random);
         this.pauseLock = new Object();
         this.requestsPerSecond = clampRate(initialRatePerSecond);
     }
@@ -57,7 +66,7 @@ public class SimulationController {
                 try {
                     waitIfPaused();
 
-                    int id = rand.nextInt(keyCount) + 1;
+                    int id = keys.next();
                     int priority = rand.nextInt(5) + 1;
                     // Where the request enters the network is independent of the key it asks for.
                     int origin = originNodes.get(rand.nextInt(originNodes.size()));
@@ -87,8 +96,23 @@ public class SimulationController {
         }, "simulation-generator");
 
         simulationThread.setDaemon(true);
+        generatorThread = simulationThread;
         simulationThread.start();
         SystemMonitor.logEvent("SYSTEM", "Simulation started at " + requestsPerSecond + " req/sec");
+    }
+
+    /** Stops generating for good (unlike pause). Waits up to a second for the thread to exit. */
+    public void stopSimulation() {
+        Thread thread = generatorThread;
+        if (thread == null) {
+            return;
+        }
+        thread.interrupt();
+        try {
+            thread.join(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void waitIfPaused() throws InterruptedException {
@@ -118,6 +142,12 @@ public class SimulationController {
         } else {
             pauseSimulation();
         }
+    }
+
+    /** True while the generator thread is alive (paused or not). */
+    public boolean isGenerating() {
+        Thread thread = generatorThread;
+        return thread != null && thread.isAlive();
     }
 
     public boolean isPaused() {

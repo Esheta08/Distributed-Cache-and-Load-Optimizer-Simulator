@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import cache.Cache;
 import cache.LFUCache;
 import monitoring.SystemMonitor;
 
@@ -21,17 +22,22 @@ public class Server {
     private final AtomicLong lastLatencyMillis;
 
     private final AtomicBoolean active = new AtomicBoolean(true);
-    private final LFUCache cache;
+    private final Cache cache;
 
-    /** @param cacheCapacity entries this server's LFU cache holds */
+    /** A server with an LFU cache of the given capacity. */
     public Server(int serverId, int cacheCapacity) {
+        this(serverId, new LFUCache(cacheCapacity));
+    }
+
+    /** @param cache this server's cache; its policy decides what gets evicted */
+    public Server(int serverId, Cache cache) {
         this.serverId = serverId;
         this.activeLoad = new AtomicInteger(0);
         this.processedRequests = new AtomicInteger(0);
         this.cacheHits = new AtomicInteger(0);
         this.cacheMisses = new AtomicInteger(0);
         this.lastLatencyMillis = new AtomicLong(0);
-        this.cache = new LFUCache(cacheCapacity);
+        this.cache = cache;
     }
 
     public int getServerId() {

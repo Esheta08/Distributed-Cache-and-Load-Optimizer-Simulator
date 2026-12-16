@@ -1,5 +1,7 @@
 package config;
 
+import cache.CachePolicy;
+import loadbalancer.Strategy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,6 +12,7 @@ import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,14 +26,52 @@ class SimulationConfigTest {
         assertEquals(10, config.nodes().size());
         assertEquals(List.of(2, 4, 5, 7), config.serverNodes());
         assertEquals(List.of(0, 1, 3, 6, 8, 9), config.clientNodes());
-        assertEquals(2, config.cacheCapacity());
+        assertEquals(5, config.cacheCapacity());
+        assertEquals(CachePolicy.LFU, config.cachePolicy());
+        assertEquals(Strategy.LATENCY_AWARE, config.strategy());
         assertEquals(5, config.loadWeight());
         assertEquals(0.01, config.failureProbability());
         assertEquals(5000, config.recoveryMillis());
         assertEquals(100, config.queueCapacity());
         assertEquals(6, config.workerThreads());
         assertEquals(10, config.initialRatePerSecond());
-        assertEquals(20, config.keyCount());
+        assertEquals(100, config.keyCount());
+        assertEquals(1.0, config.zipfExponent());
+        assertNull(config.seed(), "unseeded by default");
+    }
+
+    @Test
+    void readsPolicyStrategySkewAndSeed(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("mine.properties");
+        Files.writeString(file, "servers.cachePolicy = ARC\nbalancer.strategy = round-robin\n"
+                + "generator.zipfExponent = 0\ngenerator.seed = 1234\n");
+
+        SimulationConfig config = SimulationConfig.load(file);
+
+        assertEquals(CachePolicy.ARC, config.cachePolicy());
+        assertEquals(Strategy.ROUND_ROBIN, config.strategy());
+        assertEquals(0.0, config.zipfExponent());
+        assertEquals(1234L, config.seed());
+    }
+
+    @Test
+    void withReplacesOnlyPolicyAndStrategy() {
+        SimulationConfig base = SimulationConfig.defaults().withSeed(9);
+        SimulationConfig changed = base.with(CachePolicy.LRU, Strategy.CONSISTENT_HASH);
+
+        assertEquals(CachePolicy.LRU, changed.cachePolicy());
+        assertEquals(Strategy.CONSISTENT_HASH, changed.strategy());
+        assertEquals(base.links(), changed.links());
+        assertEquals(9L, changed.seed());
+        assertEquals(base.keyCount(), changed.keyCount());
+    }
+
+    @Test
+    void rejectsUnknownPolicyStrategyAndBadSkewOrSeed() {
+        assertInvalid("servers.cachePolicy", "servers.cachePolicy", "fifo");
+        assertInvalid("balancer.strategy", "balancer.strategy", "fastest");
+        assertInvalid("generator.zipfExponent", "generator.zipfExponent", "-0.5");
+        assertInvalid("generator.seed", "generator.seed", "abc");
     }
 
     @Test
