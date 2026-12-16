@@ -16,10 +16,14 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JComponent;
+import javax.swing.JScrollBar;
 import javax.swing.JSlider;
+import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 import java.awt.BasicStroke;
@@ -33,8 +37,10 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -87,7 +93,6 @@ public class Dashboard extends JFrame {
     private final JLabel insightLabel;
     private final JLabel controlStateLabel;
     private final JLabel rateLabel;
-    private final JLabel controlHintLabel;
     private final JLabel serverSummaryLabel;
 
     private final JButton startPauseButton;
@@ -112,8 +117,11 @@ public class Dashboard extends JFrame {
 
         setTitle("Distributed Cache Load Balancer Control Center");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(1260, 860));
-        setSize(1500, 940);
+
+        // Fit the screen we are on (e.g. a 13" laptop), capped at the size the layout was designed for.
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setMinimumSize(new Dimension(Math.min(1100, usable.width), Math.min(640, usable.height)));
+        setSize(Math.min(1500, usable.width), Math.min(940, usable.height));
         setLocationRelativeTo(null);
 
         queueCard = new MetricCard("QUEUE DEPTH", ACCENT_CYAN);
@@ -126,19 +134,16 @@ public class Dashboard extends JFrame {
         updatedAtLabel = createBodyLabel("Waiting for telemetry...");
         insightLabel = createBodyLabel("Topology-aware routing insights will appear here once traffic starts flowing.");
         controlStateLabel = createPillLabel();
-        rateLabel = createBodyLabel("Generator rate: 10 req/sec");
-        controlHintLabel = createBodyLabel("Adjust the request generator to stress-test routing and caching behavior.");
+        rateLabel = createBodyLabel("10 req/sec");
         serverSummaryLabel = createBodyLabel("No server telemetry yet.");
 
         startPauseButton = createActionButton("Pause Simulation", ACCENT_GREEN);
         rateSlider = createRateSlider();
 
-        serverListPanel = new JPanel();
-        serverListPanel.setOpaque(false);
+        serverListPanel = new ScrollablePage();
         serverListPanel.setLayout(new BoxLayout(serverListPanel, BoxLayout.Y_AXIS));
 
-        eventListPanel = new JPanel();
-        eventListPanel.setOpaque(false);
+        eventListPanel = new ScrollablePage();
         eventListPanel.setLayout(new BoxLayout(eventListPanel, BoxLayout.Y_AXIS));
 
         topologyPanel = new TopologyPanel();
@@ -154,39 +159,125 @@ public class Dashboard extends JFrame {
         SwingUtilities.invokeLater(() -> applySnapshot(snapshot));
     }
 
+    private static final int GAP = 14;
+
     private JPanel buildContent() {
         AtmospherePanel root = new AtmospherePanel();
-        root.setLayout(new BorderLayout(0, 20));
-        root.setBorder(new EmptyBorder(22, 22, 22, 22));
+        root.setLayout(new BorderLayout());
 
-        root.add(buildTopSection(), BorderLayout.NORTH);
-        root.add(buildMainSection(), BorderLayout.CENTER);
+        ScrollablePage page = new ScrollablePage();
+        page.setLayout(new BorderLayout(0, GAP));
+        page.setBorder(new EmptyBorder(GAP, GAP, GAP, GAP));
+        page.add(buildTopSection(), BorderLayout.NORTH);
+        page.add(buildMainSection(), BorderLayout.CENTER);
+
+        // If the window is shorter than the layout needs, scroll instead of squashing sections.
+        JScrollPane scroll = new JScrollPane(page);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        styleScrollBar(scroll);
+        root.add(scroll, BorderLayout.CENTER);
 
         return root;
     }
 
+    /** Thin, dark scrollbar that matches the theme (the macOS default draws a white track). */
+    private static void styleScrollBar(JScrollPane scrollPane) {
+        JScrollBar bar = scrollPane.getVerticalScrollBar();
+        bar.setUI(new BasicScrollBarUI() {
+            @Override
+            protected void configureScrollBarColors() {
+                thumbColor = new Color(120, 160, 200, 110);
+                trackColor = new Color(0, 0, 0, 0);
+            }
+
+            @Override
+            protected JButton createDecreaseButton(int orientation) {
+                return zeroSizeButton();
+            }
+
+            @Override
+            protected JButton createIncreaseButton(int orientation) {
+                return zeroSizeButton();
+            }
+
+            @Override
+            protected void paintTrack(Graphics g, JComponent c, Rectangle trackBounds) {
+                // transparent track
+            }
+
+            @Override
+            protected void paintThumb(Graphics g, JComponent c, Rectangle thumbBounds) {
+                if (thumbBounds.isEmpty() || !scrollbar.isEnabled()) {
+                    return;
+                }
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isThumbRollover() ? new Color(150, 190, 225, 170) : thumbColor);
+                g2.fillRoundRect(thumbBounds.x + 2, thumbBounds.y + 2,
+                        thumbBounds.width - 4, thumbBounds.height - 4, 8, 8);
+                g2.dispose();
+            }
+
+            private JButton zeroSizeButton() {
+                JButton button = new JButton();
+                button.setPreferredSize(new Dimension(0, 0));
+                button.setMinimumSize(new Dimension(0, 0));
+                button.setMaximumSize(new Dimension(0, 0));
+                return button;
+            }
+        });
+        bar.setOpaque(false);
+        bar.setPreferredSize(new Dimension(10, 0));
+    }
+
+    /**
+     * Wraps a component so GridBagLayout ignores its preferred width and splits the row purely
+     * by weight. Without this, one long label can claim a whole row, and when preferred widths
+     * don't fit GridBagLayout falls back to minimum sizes and collapses every column.
+     */
+    private static JPanel weightedWidth(Component component) {
+        JPanel wrapper = new JPanel(new BorderLayout()) {
+            @Override
+            public Dimension getPreferredSize() {
+                return new Dimension(0, super.getPreferredSize().height);
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return new Dimension(0, super.getMinimumSize().height);
+            }
+        };
+        wrapper.setOpaque(false);
+        wrapper.add(component, BorderLayout.CENTER);
+        return wrapper;
+    }
+
     private JPanel buildTopSection() {
-        JPanel section = new JPanel(new BorderLayout(0, 18));
+        JPanel section = new JPanel(new BorderLayout(0, GAP));
         section.setOpaque(false);
 
         JPanel topBand = new JPanel(new GridBagLayout());
         topBand.setOpaque(false);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(0, 0, 0, 18);
-        gbc.weightx = 0.67;
+        gbc.insets = new Insets(0, 0, 0, GAP);
+        gbc.weightx = 0.6;
         gbc.weighty = 1;
         gbc.fill = GridBagConstraints.BOTH;
         gbc.gridx = 0;
         gbc.gridy = 0;
-        topBand.add(buildHeroPanel(), gbc);
+        topBand.add(weightedWidth(buildHeroPanel()), gbc);
 
         gbc.insets = new Insets(0, 0, 0, 0);
-        gbc.weightx = 0.33;
+        gbc.weightx = 0.4;
         gbc.gridx = 1;
-        topBand.add(buildControlPanel(), gbc);
+        topBand.add(weightedWidth(buildControlPanel()), gbc);
 
-        JPanel cardStrip = new JPanel(new GridLayout(1, 5, 14, 0));
+        JPanel cardStrip = new JPanel(new GridLayout(1, 5, GAP, 0));
         cardStrip.setOpaque(false);
         cardStrip.add(queueCard);
         cardStrip.add(requestCard);
@@ -202,9 +293,11 @@ public class Dashboard extends JFrame {
 
     private Component buildHeroPanel() {
         GlassPanel hero = new GlassPanel();
-        hero.setLayout(new BorderLayout(20, 0));
-        hero.setBorder(new EmptyBorder(24, 26, 24, 26));
+        hero.setLayout(new BorderLayout(16, 0));
+        hero.setBorder(new EmptyBorder(18, 22, 18, 22));
 
+        // Title, subtitle and the live one-line summary stack on the left and get the width;
+        // only the short status pill and refresh time sit on the right.
         JPanel left = new JPanel();
         left.setOpaque(false);
         left.setLayout(new BoxLayout(left, BoxLayout.Y_AXIS));
@@ -212,17 +305,21 @@ public class Dashboard extends JFrame {
         JLabel eyebrow = createMetaLabel("AUTONOMOUS SYSTEM CONTROL");
         JLabel title = new JLabel("Distributed Cache Load Balancer");
         title.setForeground(TEXT_PRIMARY);
-        title.setFont(Fonts.heading(31));
+        title.setFont(Fonts.heading(28));
 
         JLabel subtitle = createBodyLabel(
-                "<html>Live observability for queue pressure, cache efficiency, Server health, and routing behavior.</html>");
-        subtitle.setFont(Fonts.body(16));
+                "Live observability for queue pressure, cache efficiency, server health, and routing behavior.");
+        subtitle.setFont(Fonts.body(14));
+
+        insightLabel.setForeground(TEXT_PRIMARY);
 
         left.add(eyebrow);
-        left.add(Box.createVerticalStrut(10));
+        left.add(Box.createVerticalStrut(6));
         left.add(title);
-        left.add(Box.createVerticalStrut(8));
+        left.add(Box.createVerticalStrut(4));
         left.add(subtitle);
+        left.add(Box.createVerticalStrut(10));
+        left.add(insightLabel);
 
         JPanel right = new JPanel();
         right.setOpaque(false);
@@ -230,13 +327,10 @@ public class Dashboard extends JFrame {
 
         liveStatusLabel.setAlignmentX(Component.RIGHT_ALIGNMENT);
         updatedAtLabel.setAlignmentX(Component.RIGHT_ALIGNMENT);
-        insightLabel.setAlignmentX(Component.RIGHT_ALIGNMENT);
 
         right.add(liveStatusLabel);
-        right.add(Box.createVerticalStrut(14));
+        right.add(Box.createVerticalStrut(8));
         right.add(updatedAtLabel);
-        right.add(Box.createVerticalStrut(10));
-        right.add(insightLabel);
 
         hero.add(left, BorderLayout.CENTER);
         hero.add(right, BorderLayout.EAST);
@@ -246,43 +340,36 @@ public class Dashboard extends JFrame {
 
     private Component buildControlPanel() {
         GlassPanel controlPanel = new GlassPanel();
-        controlPanel.setLayout(new BorderLayout(0, 16));
-        controlPanel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        controlPanel.setLayout(new BorderLayout(0, 12));
+        controlPanel.setBorder(new EmptyBorder(18, 20, 18, 20));
 
-        JPanel header = new JPanel();
+        // Row 1: title and live/paused pill. Row 2: pause button beside the rate slider.
+        JPanel header = new JPanel(new BorderLayout(10, 0));
         header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+        header.add(createSectionTitle("Control Deck"), BorderLayout.CENTER);
+        JPanel pillHolder = new JPanel(new GridBagLayout());   // keeps the pill at its natural height
+        pillHolder.setOpaque(false);
+        pillHolder.add(controlStateLabel);
+        header.add(pillHolder, BorderLayout.EAST);
 
-        JLabel title = createSectionTitle("Control Deck");
-        JLabel subtitle = createBodyLabel("Start or pause the generator and tune the request load in real time.");
+        JPanel rateHeader = new JPanel(new BorderLayout(12, 0));
+        rateHeader.setOpaque(false);
+        rateHeader.add(createMetaLabel("REQUEST RATE"), BorderLayout.WEST);
+        rateHeader.add(rateLabel, BorderLayout.EAST);
 
-        header.add(title);
-        header.add(Box.createVerticalStrut(6));
-        header.add(subtitle);
-
-        JPanel body = new JPanel();
-        body.setOpaque(false);
-        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-
-        JPanel actionRow = new JPanel(new BorderLayout(10, 0));
-        actionRow.setOpaque(false);
-        actionRow.add(startPauseButton, BorderLayout.WEST);
-        actionRow.add(controlStateLabel, BorderLayout.EAST);
-
-        JPanel sliderPanel = new JPanel();
+        JPanel sliderPanel = new JPanel(new BorderLayout(0, 2));
         sliderPanel.setOpaque(false);
-        sliderPanel.setLayout(new BoxLayout(sliderPanel, BoxLayout.Y_AXIS));
-        sliderPanel.add(createMetaLabel("REQUEST GENERATOR RATE"));
-        sliderPanel.add(Box.createVerticalStrut(10));
-        sliderPanel.add(rateSlider);
-        sliderPanel.add(Box.createVerticalStrut(10));
-        sliderPanel.add(rateLabel);
+        sliderPanel.add(rateHeader, BorderLayout.NORTH);
+        sliderPanel.add(rateSlider, BorderLayout.CENTER);
 
-        body.add(actionRow);
-        body.add(Box.createVerticalStrut(18));
-        body.add(sliderPanel);
-        body.add(Box.createVerticalStrut(12));
-        body.add(controlHintLabel);
+        JPanel buttonHolder = new JPanel(new GridBagLayout());  // vertically centers the button
+        buttonHolder.setOpaque(false);
+        buttonHolder.add(startPauseButton);
+
+        JPanel body = new JPanel(new BorderLayout(16, 0));
+        body.setOpaque(false);
+        body.add(buttonHolder, BorderLayout.WEST);
+        body.add(sliderPanel, BorderLayout.CENTER);
 
         controlPanel.add(header, BorderLayout.NORTH);
         controlPanel.add(body, BorderLayout.CENTER);
@@ -294,37 +381,39 @@ public class Dashboard extends JFrame {
         JPanel main = new JPanel(new GridBagLayout());
         main.setOpaque(false);
 
+        // Each section's preferred height is the smallest it reads well at; rows split any extra
+        // height by weight, and widths split purely by weight (see weightedWidth).
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(0, 0, 18, 18);
+        gbc.insets = new Insets(0, 0, GAP, GAP);
         gbc.fill = GridBagConstraints.BOTH;
         gbc.weightx = 0.58;
-        gbc.weighty = 0.52;
+        gbc.weighty = 0.58;
         gbc.gridx = 0;
         gbc.gridy = 0;
-        main.add(buildSectionCard(
+        main.add(weightedWidth(buildSectionCard(
                 "Topology Intelligence",
-                "A cleaner network view with click-to-open managed-server details.",
-                topologyPanel), gbc);
+                "Live network view: click a server node for its details.",
+                topologyPanel)), gbc);
 
         gbc.weightx = 0.42;
         gbc.gridx = 1;
-        gbc.insets = new Insets(0, 0, 18, 0);
-        main.add(buildServersCard(), gbc);
+        gbc.insets = new Insets(0, 0, GAP, 0);
+        main.add(weightedWidth(buildServersCard()), gbc);
 
         gbc.weightx = 0.58;
-        gbc.weighty = 0.48;
+        gbc.weighty = 0.42;
         gbc.gridx = 0;
         gbc.gridy = 1;
-        gbc.insets = new Insets(0, 0, 0, 18);
-        main.add(buildSectionCard(
+        gbc.insets = new Insets(0, 0, 0, GAP);
+        main.add(weightedWidth(buildSectionCard(
                 "Flow Trends",
                 "Recent queue, throughput, and cache-efficiency movement.",
-                trendPanel), gbc);
+                trendPanel)), gbc);
 
         gbc.weightx = 0.42;
         gbc.gridx = 1;
         gbc.insets = new Insets(0, 0, 0, 0);
-        main.add(buildEventsCard(), gbc);
+        main.add(weightedWidth(buildEventsCard()), gbc);
 
         return main;
     }
@@ -336,50 +425,52 @@ public class Dashboard extends JFrame {
         body.add(serverSummaryLabel, BorderLayout.NORTH);
 
         JScrollPane scrollPane = new JScrollPane(serverListPanel);
+        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        styleScrollBar(scrollPane);
         scrollPane.setOpaque(false);
         scrollPane.getViewport().setOpaque(false);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getVerticalScrollBar().setUnitIncrement(14);
 
+        scrollPane.setPreferredSize(new Dimension(300, 150));
         body.add(scrollPane, BorderLayout.CENTER);
 
-        GlassPanel card = buildSectionCard(
+        return buildSectionCard(
                 "Managed Servers",
-                "Compact live cards with active load, cache behavior, and detailed popups.",
+                "Live load, cache behavior and health; click a card for details.",
                 body);
-        card.setPreferredSize(new Dimension(470, 360));
-        return card;
     }
 
     private Component buildEventsCard() {
         JScrollPane scrollPane = new JScrollPane(eventListPanel);
+        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        styleScrollBar(scrollPane);
         scrollPane.setOpaque(false);
         scrollPane.getViewport().setOpaque(false);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getVerticalScrollBar().setUnitIncrement(14);
+        scrollPane.setPreferredSize(new Dimension(300, 120));
 
-        GlassPanel card = buildSectionCard(
+        return buildSectionCard(
                 "Activity Feed",
-                "High-signal simulation, cache, routing, and recovery events.",
+                "Simulation, cache, routing, and recovery events.",
                 scrollPane);
-        card.setPreferredSize(new Dimension(470, 320));
-        return card;
     }
 
     private GlassPanel buildSectionCard(String title, String subtitle, Component body) {
         GlassPanel card = new GlassPanel();
-        card.setLayout(new BorderLayout(0, 16));
-        card.setBorder(new EmptyBorder(20, 20, 20, 20));
+        card.setLayout(new BorderLayout(0, 10));
+        card.setBorder(new EmptyBorder(16, 18, 16, 18));
 
         JPanel header = new JPanel();
         header.setOpaque(false);
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
 
         JLabel titleLabel = createSectionTitle(title);
-        JLabel subtitleLabel = createBodyLabel("<html>" + subtitle + "</html>");
+        JLabel subtitleLabel = createBodyLabel(subtitle);
 
         header.add(titleLabel);
-        header.add(Box.createVerticalStrut(6));
+        header.add(Box.createVerticalStrut(2));
         header.add(subtitleLabel);
 
         card.add(header, BorderLayout.NORTH);
@@ -398,7 +489,7 @@ public class Dashboard extends JFrame {
             @Override
             public void stateChanged(ChangeEvent e) {
                 int rate = rateSlider.getValue();
-                rateLabel.setText("Generator rate: " + rate + " req/sec");
+                rateLabel.setText(rate + " req/sec");
 
                 if (!rateSlider.getValueIsAdjusting()) {
                     simulationController.setRequestsPerSecond(rate);
@@ -429,9 +520,8 @@ public class Dashboard extends JFrame {
         ratioCard.setMetric(numberFormat.format(snapshot.getHitRatio()) + "%",
                 "Hits " + snapshot.getCacheHits() + " | Misses " + snapshot.getCacheMisses());
         latencyCard.setMetric(numberFormat.format(snapshot.getAverageLatency()) + " ms",
-                "p50 " + numberFormat.format(stats.getP50LatencyMillis())
-                        + " | p95 " + numberFormat.format(stats.getP95LatencyMillis())
-                        + " | p99 " + numberFormat.format(stats.getP99LatencyMillis()) + " ms");
+                String.format(Locale.ENGLISH, "p50 %.0f | p95 %.0f | p99 %.0f ms",
+                        stats.getP50LatencyMillis(), stats.getP95LatencyMillis(), stats.getP99LatencyMillis()));
         latencyCard.setToolTipText("End-to-end, last " + stats.getLatencySampleCount() + " requests: queue "
                 + numberFormat.format(stats.getAverageQueueWaitMillis()) + " ms + network "
                 + numberFormat.format(stats.getAverageNetworkMillis()) + " ms + processing "
@@ -440,7 +530,7 @@ public class Dashboard extends JFrame {
         liveStatusLabel.setText(systemStatus(snapshot));
         liveStatusLabel.setBackground(systemStatusColor(snapshot));
         updatedAtLabel.setText("Last refresh: " + timeFormat.format(new Date(snapshot.getCapturedAtMillis())));
-        insightLabel.setText("<html>" + buildHeroInsight(snapshot, throughput) + "</html>");
+        insightLabel.setText(buildHeroInsight(snapshot, throughput));
 
         syncControlState(snapshot.isSimulationPaused(), snapshot.getConfiguredRatePerSecond());
 
@@ -456,13 +546,13 @@ public class Dashboard extends JFrame {
         startPauseButton.setBackground(paused ? new Color(34, 88, 141) : new Color(18, 117, 82));
         controlStateLabel.setText(paused ? "SIMULATION PAUSED" : "SIMULATION LIVE");
         controlStateLabel.setBackground(paused ? new Color(117, 45, 58) : new Color(24, 102, 77));
-        controlHintLabel.setText(paused
-                ? "Traffic generation is paused. The workers will continue draining any queued requests."
-                : "Traffic generation is live. Use the slider to control how aggressively the queue is filled.");
+        startPauseButton.setToolTipText(paused
+                ? "Traffic generation is paused. Workers keep draining requests already queued."
+                : "Traffic generation is live. Use the slider to set how fast the queue is filled.");
         if (rateSlider.getValue() != configuredRate) {
             rateSlider.setValue(configuredRate);
         }
-        rateLabel.setText("Generator rate: " + configuredRate + " req/sec");
+        rateLabel.setText(configuredRate + " req/sec");
     }
 
     private void refreshServerPanel(List<ServerSnapshot> servers) {
@@ -522,6 +612,11 @@ public class Dashboard extends JFrame {
                 new Color(35, 74, 124)));
         chipRow.add(Box.createHorizontalStrut(8));
         chipRow.add(createSmallChip("LAT " + snapshot.getLastLatencyMillis() + " ms", new Color(92, 88, 31)));
+
+        // BoxLayout aligns by alignmentX: labels default to left, panels to center, so set all.
+        name.setAlignmentX(Component.LEFT_ALIGNMENT);
+        detail.setAlignmentX(Component.LEFT_ALIGNMENT);
+        chipRow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         left.add(name);
         left.add(Box.createVerticalStrut(4));
@@ -650,7 +745,7 @@ public class Dashboard extends JFrame {
         title.setFont(Fonts.heading(26));
         titleBlock.add(title);
         titleBlock.add(Box.createVerticalStrut(8));
-        titleBlock.add(createBodyLabel("Per-Server load, cache, and latency breakdown."));
+        titleBlock.add(createBodyLabel("Per-server load, cache, and latency breakdown."));
 
         JPanel statusBlock = new JPanel();
         statusBlock.setOpaque(false);
@@ -698,6 +793,7 @@ public class Dashboard extends JFrame {
         }
 
         JScrollPane eventScroll = new JScrollPane(eventsPanel);
+        styleScrollBar(eventScroll);
         eventScroll.setOpaque(false);
         eventScroll.getViewport().setOpaque(false);
         eventScroll.setBorder(BorderFactory.createEmptyBorder());
@@ -805,7 +901,7 @@ public class Dashboard extends JFrame {
     }
 
     private JButton createActionButton(String text, Color background) {
-        JButton button = new JButton(text);
+        JButton button = new FilledButton(text);
         button.setFocusPainted(false);
         button.setForeground(TEXT_PRIMARY);
         button.setBackground(background);
@@ -816,7 +912,7 @@ public class Dashboard extends JFrame {
     }
 
     private JButton createSecondaryButton(String text) {
-        JButton button = new JButton(text);
+        JButton button = new FilledButton(text);
         button.setFocusPainted(false);
         button.setForeground(TEXT_PRIMARY);
         button.setBackground(new Color(26, 63, 96));
@@ -883,7 +979,10 @@ public class Dashboard extends JFrame {
     }
 
     private String systemStatus(DashboardSnapshot snapshot) {
-        boolean degraded = snapshot.getQueueSize() > 20 || snapshot.getAverageLatency() > 100;
+        // A cache miss alone costs ~100 ms by design, so raw latency is not a health signal.
+        // Time spent waiting in the queue is: it only grows when the system falls behind.
+        boolean degraded = snapshot.getQueueSize() > 20
+                || snapshot.getMetrics().getAverageQueueWaitMillis() > 50;
 
         for (ServerSnapshot server : snapshot.getServers()) {
             if (!server.isActive()) {
@@ -1025,8 +1124,8 @@ public class Dashboard extends JFrame {
         MetricCard(String title, Color accent) {
             this.accent = accent;
             setLayout(new BorderLayout(0, 12));
-            setBorder(new EmptyBorder(18, 18, 18, 18));
-            setPreferredSize(new Dimension(220, 138));
+            setBorder(new EmptyBorder(24, 16, 14, 16));
+            setPreferredSize(new Dimension(200, 112));
 
             JLabel titleLabel = new JLabel(title);
             titleLabel.setForeground(TEXT_SECONDARY);
@@ -1044,9 +1143,9 @@ public class Dashboard extends JFrame {
             center.setOpaque(false);
             center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
             center.add(titleLabel);
-            center.add(Box.createVerticalStrut(12));
+            center.add(Box.createVerticalStrut(6));
             center.add(valueLabel);
-            center.add(Box.createVerticalStrut(10));
+            center.add(Box.createVerticalStrut(4));
             center.add(insightLabel);
 
             add(center, BorderLayout.CENTER);
@@ -1054,7 +1153,8 @@ public class Dashboard extends JFrame {
 
         void setMetric(String value, String insight) {
             valueLabel.setText(value);
-            insightLabel.setText("<html>" + insight + "</html>");
+            insightLabel.setText(insight);   // single line; truncates with "..." if the card is narrow
+            insightLabel.setToolTipText(insight);
             repaint();
         }
 
@@ -1064,7 +1164,7 @@ public class Dashboard extends JFrame {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setColor(accent);
-            g2.fillRoundRect(16, 12, 62, 6, 6, 6);
+            g2.fillRoundRect(16, 10, 62, 5, 5, 5);
             g2.dispose();
         }
     }
@@ -1111,7 +1211,7 @@ public class Dashboard extends JFrame {
 
         TopologyPanel() {
             setOpaque(false);
-            setPreferredSize(new Dimension(760, 310));
+            setPreferredSize(new Dimension(400, 190));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
                 @Override
@@ -1228,15 +1328,24 @@ public class Dashboard extends JFrame {
                     {0.60, 0.10}
             };
 
+            double minY = Double.MAX_VALUE;
+            double maxY = -Double.MAX_VALUE;
+            for (double[] point : normalized) {
+                minY = Math.min(minY, point[1]);
+                maxY = Math.max(maxY, point[1]);
+            }
+
             Map<Integer, int[]> positions = new HashMap<>();
             int usableWidth = width - 120;
-            int usableHeight = height - 90;
+            int top = 26;                 // room for the outer glow of the top node
+            int bottom = height - 48;     // room for the "N active" label and the caption
+            int usableHeight = Math.max(0, bottom - top);
 
             for (int i = 0; i < networkNodes.size(); i++) {
                 int nodeId = networkNodes.get(i);
                 double[] point = normalized[Math.min(i, normalized.length - 1)];
                 int x = 60 + (int) Math.round(point[0] * usableWidth);
-                int y = 32 + (int) Math.round(point[1] * usableHeight);
+                int y = top + (int) Math.round((point[1] - minY) / (maxY - minY) * usableHeight);
                 positions.put(nodeId, new int[] { x, y });
             }
 
@@ -1261,7 +1370,7 @@ public class Dashboard extends JFrame {
 
         TrendPanel() {
             setOpaque(false);
-            setPreferredSize(new Dimension(760, 290));
+            setPreferredSize(new Dimension(400, 130));
         }
 
         void updateData(List<Integer> queueHistory, List<Integer> throughputHistory, List<Double> ratioHistory) {
@@ -1406,6 +1515,71 @@ public class Dashboard extends JFrame {
             }
 
             return max;
+        }
+    }
+
+    /**
+     * Vertically scrolling content (the page, and the server and event lists): always as wide
+     * as its viewport, and as tall as the viewport unless the content needs more, in which
+     * case it scrolls.
+     */
+    private static class ScrollablePage extends JPanel implements Scrollable {
+
+        ScrollablePage() {
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(16, visible.height - 48);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() >= getPreferredSize().height;
+        }
+    }
+
+    /** Button that paints its own rounded background, so the colour shows on every look-and-feel. */
+    private static class FilledButton extends JButton {
+
+        FilledButton(String text) {
+            super(text);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Color fill = getBackground();
+            if (getModel().isPressed()) {
+                fill = fill.darker();
+            } else if (getModel().isRollover()) {
+                fill = fill.brighter();
+            }
+            g2.setColor(fill);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+            g2.dispose();
+            super.paintComponent(g);
         }
     }
 }
