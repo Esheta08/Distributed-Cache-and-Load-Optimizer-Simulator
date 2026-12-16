@@ -45,6 +45,27 @@ class SimulationEngineTest {
     }
 
     @Test
+    void operatorControlsChangeTheRunningSimulation() {
+        SimulationEngine engine = new SimulationEngine(SimulationConfig.defaults().withSeed(2));
+        engine.metrics().recordCompletion(true, 0, 0, 1);
+
+        engine.switchStrategy(Strategy.ROUND_ROBIN);
+        assertEquals(Strategy.ROUND_ROBIN, engine.strategy());
+        assertEquals(0, engine.metrics().snapshot().getCompletedRequests(), "switching resets metrics");
+
+        engine.switchCache(CachePolicy.LRU, 9);
+        assertEquals(CachePolicy.LRU, engine.cachePolicy());
+        assertTrue(engine.balancer().getServerSnapshots().stream().allMatch(s -> s.getCacheCapacity() == 9));
+
+        int id = engine.config().serverNodes().get(0);
+        assertTrue(engine.killServer(id));
+        assertFalse(engine.killServer(id), "already down");
+        assertTrue(engine.recoverServer(id));
+        assertFalse(engine.killServer(999), "no such server");
+        engine.stop();
+    }
+
+    @Test
     void startsOnlyOnce() {
         SimulationEngine engine = new SimulationEngine(SimulationConfig.defaults().withSeed(1));
         engine.start();

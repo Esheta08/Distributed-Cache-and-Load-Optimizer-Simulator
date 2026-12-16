@@ -22,6 +22,18 @@ class ServerTest {
     }
 
     @Test
+    void replacingTheCacheStartsItEmpty() {
+        Server server = new Server(1, 2);
+        server.processRequest(5);
+        server.replaceCache(new cache.ARCCache(7));
+
+        assertEquals(0, server.getCacheOccupancy());
+        assertEquals(7, server.getCacheCapacity());
+        assertFalse(server.processRequest(5), "key 5 is gone with the old cache");
+        assertEquals(2, server.getServerCacheMisses(), "counts carry on");
+    }
+
+    @Test
     void failAndRecoverReportWhetherStateChanged() {
         Server server = new Server(1, 2);
 

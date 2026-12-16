@@ -225,16 +225,16 @@ public final class Benchmark {
     static String csv(List<Result> results) {
         StringBuilder sb = new StringBuilder("cache_policy,strategy,seconds,completed,hit_ratio_pct,avg_ms,p50_ms,"
                 + "p95_ms,p99_ms,avg_queue_ms,avg_network_ms,avg_processing_ms,throughput_per_s,"
-                + "busiest_server_pct,retries,dropped,rejected\n");
+                + "busiest_server_pct,retries,failed_attempts,dropped,rejected\n");
         for (Result r : results) {
             MetricsSnapshot m = r.metrics();
             sb.append(String.format(Locale.ENGLISH,
-                    "%s,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d%n",
+                    "%s,%s,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d%n",
                     r.policy().id(), r.strategy().id(), r.seconds(), m.getCompletedRequests(), m.getHitRatio(),
                     m.getAverageLatencyMillis(), m.getP50LatencyMillis(), m.getP95LatencyMillis(),
                     m.getP99LatencyMillis(), m.getAverageQueueWaitMillis(), m.getAverageNetworkMillis(),
                     m.getAverageProcessingMillis(), r.throughput(), r.busiestServerShare(), m.getRetries(),
-                    m.getDroppedRequests(), m.getRejectedRequests()));
+                    m.getFailedAttempts(), m.getDroppedRequests(), m.getRejectedRequests()));
         }
         return sb.toString();
     }

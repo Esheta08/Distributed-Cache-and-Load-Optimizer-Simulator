@@ -38,6 +38,7 @@ class SimulationConfigTest {
         assertEquals(100, config.keyCount());
         assertEquals(1.0, config.zipfExponent());
         assertNull(config.seed(), "unseeded by default");
+        assertEquals(new loadbalancer.HealthSettings(1000, 3, 2000), config.health());
     }
 
     @Test
@@ -72,6 +73,9 @@ class SimulationConfigTest {
         assertInvalid("balancer.strategy", "balancer.strategy", "fastest");
         assertInvalid("generator.zipfExponent", "generator.zipfExponent", "-0.5");
         assertInvalid("generator.seed", "generator.seed", "abc");
+        assertInvalid("health.checkMillis", "health.checkMillis", "-5");
+        assertInvalid("breaker.failureThreshold", "breaker.failureThreshold", "0");
+        assertInvalid("breaker.openMillis", "breaker.openMillis", "0");
     }
 
     @Test

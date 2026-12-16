@@ -20,7 +20,7 @@ public class Metrics {
     private static final long NANOS_PER_MILLI = 1_000_000L;
 
     private final LongSupplier nanoClock;
-    private final long startNanos;
+    private long startNanos;
 
     private int completedRequests;
     private int cacheHits;
@@ -28,6 +28,7 @@ public class Metrics {
     private int rejectedRequests;
     private int droppedRequests;
     private int retries;
+    private int failedAttempts;
 
     // Ring buffers of the most recent latencyWindow completions, all in nanoseconds.
     private final int latencyWindow;
@@ -106,6 +107,26 @@ public class Metrics {
         retries++;
     }
 
+    /** A request reached a server that turned out to be down and had to be re-routed. */
+    public synchronized void recordFailedAttempt() {
+        failedAttempts++;
+    }
+
+    /** Clears every count and sample, as if this instance had just been created. */
+    public synchronized void reset() {
+        startNanos = now();
+        completedRequests = 0;
+        cacheHits = 0;
+        cacheMisses = 0;
+        rejectedRequests = 0;
+        droppedRequests = 0;
+        retries = 0;
+        failedAttempts = 0;
+        nextSlot = 0;
+        sampleCount = 0;
+        completionTimes.clear();
+    }
+
     public synchronized MetricsSnapshot snapshot() {
         long nowNanos = now();
         pruneCompletions(nowNanos);
@@ -124,6 +145,7 @@ public class Metrics {
                 rejectedRequests,
                 droppedRequests,
                 retries,
+                failedAttempts,
                 sampleCount,
                 toMillis(mean(totalLatency)),
                 toMillis(percentile(sorted, 50)),
@@ -142,7 +164,8 @@ public class Metrics {
         System.out.println("Completed: " + s.getCompletedRequests()
                 + " | Rejected (queue full): " + s.getRejectedRequests()
                 + " | Dropped: " + s.getDroppedRequests()
-                + " | Retries: " + s.getRetries());
+                + " | Retries: " + s.getRetries()
+                + " | Failed attempts: " + s.getFailedAttempts());
         System.out.printf("Cache: %d hits / %d misses (%.1f%% hit ratio)%n",
                 s.getCacheHits(), s.getCacheMisses(), s.getHitRatio());
         System.out.printf("Throughput: %.1f req/s (last %d s)%n",

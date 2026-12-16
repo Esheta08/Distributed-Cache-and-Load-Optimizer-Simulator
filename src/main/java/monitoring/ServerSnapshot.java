@@ -11,6 +11,7 @@ public class ServerSnapshot {
     private final int cacheOccupancy;
     private final int cacheCapacity;
     private final boolean active;
+    private final String breakerState;
 
     public ServerSnapshot(
             int serverId,
@@ -21,7 +22,8 @@ public class ServerSnapshot {
             long lastLatencyMillis,
             int cacheOccupancy,
             int cacheCapacity,
-            boolean active) {
+            boolean active,
+            String breakerState) {
         this.serverId = serverId;
         this.activeLoad = activeLoad;
         this.processedRequests = processedRequests;
@@ -31,6 +33,7 @@ public class ServerSnapshot {
         this.cacheOccupancy = cacheOccupancy;
         this.cacheCapacity = cacheCapacity;
         this.active = active;
+        this.breakerState = breakerState;
     }
 
     public int getServerId() {
@@ -67,6 +70,11 @@ public class ServerSnapshot {
 
     public boolean isActive() {
         return active;
+    }
+
+    /** What the load balancer believes: CLOSED (in rotation), OPEN (taken out) or HALF_OPEN (on trial). */
+    public String getBreakerState() {
+        return breakerState;
     }
 
     public int getTotalCacheLookups() {

@@ -1,8 +1,10 @@
 package ui;
 
+import cache.CachePolicy;
 import config.SimulationConfig;
-import routing.Graph;
+import loadbalancer.Strategy;
 import simulation.SimulationController;
+import simulation.SimulationEngine;
 import metrics.MetricsSnapshot;
 import monitoring.DashboardSnapshot;
 import monitoring.ServerSnapshot;
@@ -11,7 +13,12 @@ import monitoring.SystemEvent;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JList;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -81,6 +88,7 @@ public class Dashboard extends JFrame {
 
     private final List<Integer> networkNodes;
     private final List<int[]> networkConnections;
+    private final SimulationEngine engine;
     private final SimulationController simulationController;
 
     private final MetricCard queueCard;
@@ -98,6 +106,9 @@ public class Dashboard extends JFrame {
 
     private final JButton startPauseButton;
     private final JSlider rateSlider;
+    private final JComboBox<Strategy> strategyPicker;
+    private final JComboBox<CachePolicy> cachePolicyPicker;
+    private final JSpinner cacheSizeSpinner;
 
     private final JPanel serverListPanel;
     private final JPanel eventListPanel;
@@ -110,11 +121,13 @@ public class Dashboard extends JFrame {
 
     private DashboardSnapshot latestSnapshot;
 
-    public Dashboard(Graph network, SimulationController simulationController) {
-        this.networkNodes = new ArrayList<>(network.getNodes());
+    /** The dashboard reads telemetry from snapshots and sends operator actions to the engine. */
+    public Dashboard(SimulationEngine engine) {
+        this.engine = engine;
+        this.networkNodes = new ArrayList<>(engine.network().getNodes());
         Collections.sort(this.networkNodes);
-        this.networkConnections = network.getConnections();
-        this.simulationController = simulationController;
+        this.networkConnections = engine.network().getConnections();
+        this.simulationController = engine.generator();
 
         setTitle("Distributed Cache Load Balancer Control Center");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -140,6 +153,15 @@ public class Dashboard extends JFrame {
 
         startPauseButton = createActionButton("Pause Simulation", ACCENT_GREEN);
         rateSlider = createRateSlider();
+        strategyPicker = createPicker(Strategy.values(), engine.strategy(), Strategy::id);
+        strategyPicker.setToolTipText("How the balancer picks a server. Switching resets the metrics.");
+        cachePolicyPicker = createPicker(CachePolicy.values(), engine.cachePolicy(), CachePolicy::id);
+        cachePolicyPicker.setToolTipText("What each server's cache evicts when full. Switching empties the caches"
+                + " and resets the metrics.");
+        cacheSizeSpinner = new JSpinner(new SpinnerNumberModel(engine.cacheCapacity(), 1, 100, 1));
+        cacheSizeSpinner.setFont(Fonts.body(13));
+        cacheSizeSpinner.setToolTipText("Entries per server cache. Changing it empties the caches and resets the"
+                + " metrics.");
 
         serverListPanel = new ScrollablePage();
         serverListPanel.setLayout(new BoxLayout(serverListPanel, BoxLayout.Y_AXIS));
@@ -372,10 +394,42 @@ public class Dashboard extends JFrame {
         body.add(buttonHolder, BorderLayout.WEST);
         body.add(sliderPanel, BorderLayout.CENTER);
 
+        // Row 3: the routing and caching choices, applied live.
+        JPanel settings = new JPanel(new GridLayout(1, 3, 12, 0));
+        settings.setOpaque(false);
+        settings.add(labelled("STRATEGY", strategyPicker));
+        settings.add(labelled("CACHE POLICY", cachePolicyPicker));
+        settings.add(labelled("CACHE SIZE", cacheSizeSpinner));
+
         controlPanel.add(header, BorderLayout.NORTH);
         controlPanel.add(body, BorderLayout.CENTER);
+        controlPanel.add(settings, BorderLayout.SOUTH);
 
         return controlPanel;
+    }
+
+    private JPanel labelled(String label, Component control) {
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setOpaque(false);
+        panel.add(createMetaLabel(label), BorderLayout.NORTH);
+        panel.add(control, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private <T> JComboBox<T> createPicker(T[] values, T selected, java.util.function.Function<T, String> name) {
+        JComboBox<T> picker = new JComboBox<>(values);
+        picker.setSelectedItem(selected);
+        picker.setFont(Fonts.body(13));
+        picker.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean isSelected, boolean cellHasFocus) {
+                @SuppressWarnings("unchecked")
+                String text = value == null ? "" : name.apply((T) value);
+                return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
+            }
+        });
+        return picker;
     }
 
     private JPanel buildMainSection() {
@@ -486,6 +540,11 @@ public class Dashboard extends JFrame {
             syncControlState(simulationController.isPaused(), simulationController.getRequestsPerSecond());
         });
 
+        strategyPicker.addActionListener(e ->
+                engine.switchStrategy((Strategy) strategyPicker.getSelectedItem()));
+        cachePolicyPicker.addActionListener(e -> applyCacheChoice());
+        cacheSizeSpinner.addChangeListener(e -> applyCacheChoice());
+
         rateSlider.addChangeListener(new ChangeListener() {
             @Override
             public void stateChanged(ChangeEvent e) {
@@ -498,6 +557,10 @@ public class Dashboard extends JFrame {
                 }
             }
         });
+    }
+
+    private void applyCacheChoice() {
+        engine.switchCache((CachePolicy) cachePolicyPicker.getSelectedItem(), (Integer) cacheSizeSpinner.getValue());
     }
 
     private void applySnapshot(DashboardSnapshot snapshot) {
@@ -516,7 +579,10 @@ public class Dashboard extends JFrame {
                         : queueInsight(snapshot.getQueueSize()));
         requestCard.setMetric(
                 Integer.toString(snapshot.getTotalRequests()),
-                "Dropped " + stats.getDroppedRequests() + " | Retries " + stats.getRetries());
+                "Dropped " + stats.getDroppedRequests() + " | Retries " + stats.getRetries()
+                        + " | Failed " + stats.getFailedAttempts());
+        requestCard.setToolTipText("Failed: requests sent to a server that was down before the balancer noticed;"
+                + " each was re-routed.");
         throughputCard.setMetric(numberFormat.format(throughput) + " / sec", throughputInsight(throughput));
         ratioCard.setMetric(numberFormat.format(snapshot.getHitRatio()) + "%",
                 "Hits " + snapshot.getCacheHits() + " | Misses " + snapshot.getCacheMisses());
@@ -572,8 +638,9 @@ public class Dashboard extends JFrame {
             }
         }
 
-        serverSummaryLabel.setText(activeCount + " / " + servers.size()
-                + " servers healthy | detailed metrics available on click.");
+        long inRotation = servers.stream().filter(s -> "CLOSED".equals(s.getBreakerState())).count();
+        serverSummaryLabel.setText(activeCount + " / " + servers.size() + " servers up | " + inRotation
+                + " in rotation | click a server for details.");
 
         for (ServerSnapshot snapshot : servers) {
             serverListPanel.add(createServerTile(snapshot, maxLoad, busiestProcessed));
@@ -600,19 +667,20 @@ public class Dashboard extends JFrame {
         name.setFont(Fonts.heading(21));
 
         JLabel detail = createBodyLabel("Processed: " + snapshot.getProcessedRequests()
-                + " | Hit ratio: " + numberFormat.format(snapshot.getCacheHitRatio()) + "%");
+                + " | Hit ratio: " + numberFormat.format(snapshot.getCacheHitRatio()) + "%"
+                + " | Last: " + snapshot.getLastLatencyMillis() + " ms");
 
         JPanel chipRow = new JPanel();
         chipRow.setOpaque(false);
         chipRow.setLayout(new BoxLayout(chipRow, BoxLayout.X_AXIS));
 
-        chipRow.add(createSmallChip(snapshot.isActive() ? "ACTIVE" : "RECOVERING",
+        chipRow.add(createSmallChip(snapshot.isActive() ? "UP" : "DOWN",
                 snapshot.isActive() ? new Color(24, 102, 77) : new Color(117, 45, 58)));
+        chipRow.add(Box.createHorizontalStrut(8));
+        chipRow.add(breakerChip(snapshot.getBreakerState()));
         chipRow.add(Box.createHorizontalStrut(8));
         chipRow.add(createSmallChip("CACHE " + snapshot.getCacheOccupancy() + "/" + snapshot.getCacheCapacity(),
                 new Color(35, 74, 124)));
-        chipRow.add(Box.createHorizontalStrut(8));
-        chipRow.add(createSmallChip("LAT " + snapshot.getLastLatencyMillis() + " ms", new Color(92, 88, 31)));
 
         // BoxLayout aligns by alignmentX: labels default to left, panels to center, so set all.
         name.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -665,9 +733,33 @@ public class Dashboard extends JFrame {
         JButton detailsButton = createSecondaryButton("View Details");
         detailsButton.addActionListener(e -> showServerDetails(snapshot));
 
+        int serverId = snapshot.getServerId();
+        JButton powerButton = snapshot.isActive()
+                ? createActionButton("Kill", new Color(117, 45, 58))
+                : createActionButton("Recover", new Color(18, 117, 82));
+        powerButton.setBorder(new EmptyBorder(8, 14, 8, 14));
+        powerButton.setFont(Fonts.label(12));
+        powerButton.setToolTipText(snapshot.isActive()
+                ? "Crash this server. The balancer is not told: watch it find out from health checks and failed requests."
+                : "Bring this server back now.");
+        powerButton.addActionListener(e -> {
+            if (snapshot.isActive()) {
+                engine.killServer(serverId);
+            } else {
+                engine.recoverServer(serverId);
+            }
+            powerButton.setEnabled(false);   // the next refresh redraws the tile with the new state
+        });
+
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-        footer.add(detailsButton, BorderLayout.EAST);
+        JPanel footerButtons = new JPanel();
+        footerButtons.setOpaque(false);
+        footerButtons.setLayout(new BoxLayout(footerButtons, BoxLayout.X_AXIS));
+        footerButtons.add(powerButton);
+        footerButtons.add(Box.createHorizontalStrut(8));
+        footerButtons.add(detailsButton);
+        footer.add(footerButtons, BorderLayout.EAST);
 
         JPanel container = new JPanel(new BorderLayout(0, 10));
         container.setOpaque(false);
@@ -751,8 +843,10 @@ public class Dashboard extends JFrame {
         JPanel statusBlock = new JPanel();
         statusBlock.setOpaque(false);
         statusBlock.setLayout(new BoxLayout(statusBlock, BoxLayout.Y_AXIS));
-        statusBlock.add(createSmallChip(snapshot.isActive() ? "ACTIVE" : "RECOVERING",
+        statusBlock.add(createSmallChip(snapshot.isActive() ? "UP" : "DOWN",
                 snapshot.isActive() ? new Color(24, 102, 77) : new Color(117, 45, 58)));
+        statusBlock.add(Box.createVerticalStrut(10));
+        statusBlock.add(breakerChip(snapshot.getBreakerState()));
         statusBlock.add(Box.createVerticalStrut(10));
         statusBlock.add(createSmallChip("CACHE " + snapshot.getCacheOccupancy() + "/" + snapshot.getCacheCapacity(),
                 new Color(35, 74, 124)));
@@ -901,6 +995,20 @@ public class Dashboard extends JFrame {
         return label;
     }
 
+    private JLabel breakerChip(String state) {
+        JLabel chip = switch (state) {
+            case "OPEN" -> createSmallChip("CIRCUIT OPEN", new Color(117, 45, 58));
+            case "HALF_OPEN" -> createSmallChip("CIRCUIT TRIAL", new Color(128, 87, 37));
+            default -> createSmallChip("CIRCUIT CLOSED", new Color(22, 92, 118));
+        };
+        chip.setToolTipText(switch (state) {
+            case "OPEN" -> "The balancer has taken this server out of rotation.";
+            case "HALF_OPEN" -> "A trial request is checking whether this server is back.";
+            default -> "The balancer sends this server traffic.";
+        });
+        return chip;
+    }
+
     private JButton createActionButton(String text, Color background) {
         JButton button = new FilledButton(text);
         button.setFocusPainted(false);
@@ -987,7 +1095,7 @@ public class Dashboard extends JFrame {
                 || snapshot.getMetrics().getAverageQueueWaitMillis() > 50;
 
         for (ServerSnapshot server : snapshot.getServers()) {
-            if (!server.isActive()) {
+            if (!server.isActive() || !"CLOSED".equals(server.getBreakerState())) {
                 degraded = true;
                 break;
             }
@@ -1033,6 +1141,9 @@ public class Dashboard extends JFrame {
         }
         if ("SERVER".equals(type)) {
             return new Color(117, 45, 58);
+        }
+        if ("HEALTH".equals(type)) {
+            return new Color(128, 87, 37);
         }
         if ("ROUTE".equals(type)) {
             return new Color(22, 92, 118);

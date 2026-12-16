@@ -69,7 +69,7 @@ public class Main {
 
         // Set on the Swing thread, read by the refresh thread: AtomicReference makes the write visible.
         AtomicReference<Dashboard> dashboard = new AtomicReference<>();
-        SwingUtilities.invokeLater(() -> dashboard.set(new Dashboard(network, simulation)));
+        SwingUtilities.invokeLater(() -> dashboard.set(new Dashboard(engine)));
 
         engine.start();
         Runtime.getRuntime().addShutdownHook(new Thread(engine::stop, "engine-shutdown"));

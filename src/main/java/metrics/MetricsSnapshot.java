@@ -15,6 +15,7 @@ public class MetricsSnapshot {
     private final int rejectedRequests;
     private final int droppedRequests;
     private final int retries;
+    private final int failedAttempts;
 
     private final int latencySampleCount;
     private final double averageLatencyMillis;
@@ -34,6 +35,7 @@ public class MetricsSnapshot {
             int rejectedRequests,
             int droppedRequests,
             int retries,
+            int failedAttempts,
             int latencySampleCount,
             double averageLatencyMillis,
             double p50LatencyMillis,
@@ -49,6 +51,7 @@ public class MetricsSnapshot {
         this.rejectedRequests = rejectedRequests;
         this.droppedRequests = droppedRequests;
         this.retries = retries;
+        this.failedAttempts = failedAttempts;
         this.latencySampleCount = latencySampleCount;
         this.averageLatencyMillis = averageLatencyMillis;
         this.p50LatencyMillis = p50LatencyMillis;
@@ -92,6 +95,11 @@ public class MetricsSnapshot {
     /** Times a request was sent back to the queue because no server was available. */
     public int getRetries() {
         return retries;
+    }
+
+    /** Requests sent to a server that was down (each cost a wasted network hop and was re-routed). */
+    public int getFailedAttempts() {
+        return failedAttempts;
     }
 
     /** How many recent requests the latency figures are computed from. */

@@ -33,7 +33,10 @@ java -jar target/distributed-cache-load-optimizer-0.1.0-SNAPSHOT.jar   # or run 
 ```
 
 Configuration  
-Default settings live in `src/main/resources/simulator.properties`: the network links, which nodes host servers, cache size and eviction policy (`lru`, `lfu`, or `arc`), balancing strategy (`latency-aware`, `least-connections`, `round-robin`, or `consistent-hash`), load weight, failure rate, recovery time, queue size, worker threads, generator rate, key count, key popularity skew (Zipf exponent), and an optional seed that makes runs repeatable. To change any of them, write a file with just those keys and pass it as the first argument:
+Default settings live in `src/main/resources/simulator.properties`: the network links, which nodes host servers, cache size and eviction policy (`lru`, `lfu`, or `arc`), balancing strategy (`latency-aware`, `least-connections`, `round-robin`, or `consistent-hash`), load weight, failure rate, recovery time, queue size, worker threads, generator rate, key count, key popularity skew (Zipf exponent), an optional seed that makes runs repeatable, and failure detection (health-check interval, and the circuit breaker's failure threshold and open time).
+
+Dashboard controls  
+The Control Deck pauses traffic, sets the request rate, and switches the balancing strategy, cache policy and cache size while the simulation runs (switching resets the metrics so the new numbers stand alone). Each server card has a Kill/Recover button: the balancer is not told about a kill, so you can watch it notice through failed requests and health checks, open the server's circuit breaker, and close it again after recovery. To change any of them, write a file with just those keys and pass it as the first argument:
 
 ```bash
 printf 'servers.cacheCapacity = 8\nworkers.threads = 4\n' > my.properties

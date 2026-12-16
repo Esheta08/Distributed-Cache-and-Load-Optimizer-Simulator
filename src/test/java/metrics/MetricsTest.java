@@ -112,6 +112,31 @@ class MetricsTest {
     }
 
     @Test
+    void resetClearsEverything() {
+        AtomicLong clock = new AtomicLong();
+        Metrics metrics = new Metrics(clock::get);
+        clock.addAndGet(1000 * MS);
+        metrics.recordCompletion(true, MS, MS, MS);
+        metrics.recordFailedAttempt();
+        metrics.recordRetry();
+        metrics.recordDropped();
+        metrics.recordRejected();
+
+        metrics.reset();
+        clock.addAndGet(500 * MS);
+        metrics.recordCompletion(false, 0, 0, 4 * MS);
+
+        MetricsSnapshot s = metrics.snapshot();
+        assertEquals(1, s.getCompletedRequests());
+        assertEquals(0, s.getCacheHits());
+        assertEquals(0, s.getFailedAttempts());
+        assertEquals(0, s.getRetries() + s.getDroppedRequests() + s.getRejectedRequests());
+        assertEquals(1, s.getLatencySampleCount());
+        assertEquals(4.0, s.getAverageLatencyMillis(), EPSILON);
+        assertEquals(2.0, s.getThroughputPerSecond(), EPSILON, "1 completion in the 0.5 s since reset");
+    }
+
+    @Test
     void emptySnapshotIsAllZero() {
         MetricsSnapshot s = new Metrics(new AtomicLong()::get).snapshot();
         assertEquals(0, s.getCompletedRequests());

@@ -22,7 +22,7 @@ public class Server {
     private final AtomicLong lastLatencyMillis;
 
     private final AtomicBoolean active = new AtomicBoolean(true);
-    private final Cache cache;
+    private volatile Cache cache;
 
     /** A server with an LFU cache of the given capacity. */
     public Server(int serverId, int cacheCapacity) {
@@ -62,6 +62,11 @@ public class Server {
 
     public long getLastLatencyMillis() {
         return lastLatencyMillis.get();
+    }
+
+    /** Swaps in a new (empty) cache, e.g. a different policy or size. Hit and miss counts are kept. */
+    public void replaceCache(Cache newCache) {
+        cache = newCache;
     }
 
     public int getCacheOccupancy() {
@@ -109,7 +114,8 @@ public class Server {
 
         processedRequests.incrementAndGet();
 
-        int value = cache.get(requestId);
+        Cache current = cache;   // one cache for the whole request, even if it is swapped meanwhile
+        int value = current.get(requestId);
 
         if (value != -1) {
             cacheHits.incrementAndGet();
@@ -129,7 +135,7 @@ public class Server {
         }
 
         int result = requestId * 10;
-        cache.put(requestId, result);
+        current.put(requestId, result);
 
         return false;
     }

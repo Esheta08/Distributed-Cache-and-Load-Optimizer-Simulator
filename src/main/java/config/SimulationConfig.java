@@ -1,6 +1,7 @@
 package config;
 
 import cache.CachePolicy;
+import loadbalancer.HealthSettings;
 import loadbalancer.Strategy;
 
 import java.io.IOException;
@@ -32,6 +33,7 @@ public record SimulationConfig(
         int loadWeight,
         double failureProbability,
         long recoveryMillis,
+        HealthSettings health,
         int queueCapacity,
         int workerThreads,
         int initialRatePerSecond,
@@ -58,6 +60,7 @@ public record SimulationConfig(
         serverNodes = List.copyOf(serverNodes);
         Objects.requireNonNull(cachePolicy, "cachePolicy");
         Objects.requireNonNull(strategy, "strategy");
+        Objects.requireNonNull(health, "health");
         validate(links, serverNodes, cacheCapacity, loadWeight, failureProbability, recoveryMillis,
                 queueCapacity, workerThreads, initialRatePerSecond, keyCount);
         if (!(zipfExponent >= 0)) {
@@ -68,14 +71,14 @@ public record SimulationConfig(
     /** This config with a different cache policy and balancing strategy. */
     public SimulationConfig with(CachePolicy newPolicy, Strategy newStrategy) {
         return new SimulationConfig(links, serverNodes, cacheCapacity, newPolicy, newStrategy, loadWeight,
-                failureProbability, recoveryMillis, queueCapacity, workerThreads, initialRatePerSecond,
+                failureProbability, recoveryMillis, health, queueCapacity, workerThreads, initialRatePerSecond,
                 keyCount, zipfExponent, seed);
     }
 
     /** This config with a fixed seed. */
     public SimulationConfig withSeed(long newSeed) {
         return new SimulationConfig(links, serverNodes, cacheCapacity, cachePolicy, strategy, loadWeight,
-                failureProbability, recoveryMillis, queueCapacity, workerThreads, initialRatePerSecond,
+                failureProbability, recoveryMillis, health, queueCapacity, workerThreads, initialRatePerSecond,
                 keyCount, zipfExponent, newSeed);
     }
 
@@ -104,6 +107,10 @@ public record SimulationConfig(
                 parseInt(p, "balancer.loadWeight"),
                 parseDouble(p, "balancer.failureProbability"),
                 parseLong(p, "balancer.recoveryMillis"),
+                new HealthSettings(
+                        parseLong(p, "health.checkMillis"),
+                        parseInt(p, "breaker.failureThreshold"),
+                        parseLong(p, "breaker.openMillis")),
                 parseInt(p, "queue.capacity"),
                 parseInt(p, "workers.threads"),
                 parseInt(p, "generator.ratePerSecond"),
