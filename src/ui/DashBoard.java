@@ -2,6 +2,7 @@ package ui;
 
 import Routing.graph;
 import Simulation.SimulationController;
+import Metrics.MetricsSnapshot;
 import monitoring.DashboardSnapshot;
 import monitoring.ServerSnapshot;
 import monitoring.SystemEvent;
@@ -103,7 +104,6 @@ public class DashBoard extends JFrame {
     private final List<Double> hitRatioHistory = new ArrayList<>();
 
     private DashboardSnapshot latestSnapshot;
-    private int lastTotalRequests = 0;
 
     public DashBoard(graph network, SimulationController simulationController) {
         this.networkNodes = new ArrayList<>(network.getServers());
@@ -412,21 +412,31 @@ public class DashBoard extends JFrame {
     private void applySnapshot(DashboardSnapshot snapshot) {
         latestSnapshot = snapshot;
 
-        int throughput = Math.max(0, snapshot.getTotalRequests() - lastTotalRequests);
-        lastTotalRequests = snapshot.getTotalRequests();
+        MetricsSnapshot stats = snapshot.getMetrics();
+        double throughput = snapshot.getThroughputPerSecond();
 
         pushHistory(queueHistory, snapshot.getQueueSize());
-        pushHistory(throughputHistory, throughput);
+        pushHistory(throughputHistory, (int) Math.round(throughput));
         pushHistory(hitRatioHistory, snapshot.getHitRatio());
 
-        queueCard.setMetric(Integer.toString(snapshot.getQueueSize()), queueInsight(snapshot.getQueueSize()));
+        queueCard.setMetric(snapshot.getQueueSize() + " / " + snapshot.getQueueCapacity(),
+                stats.getRejectedRequests() > 0
+                        ? "Rejected (queue full): " + stats.getRejectedRequests()
+                        : queueInsight(snapshot.getQueueSize()));
         requestCard.setMetric(
                 Integer.toString(snapshot.getTotalRequests()),
+                "Dropped " + stats.getDroppedRequests() + " | Retries " + stats.getRetries());
+        throughputCard.setMetric(numberFormat.format(throughput) + " / sec", throughputInsight(throughput));
+        ratioCard.setMetric(numberFormat.format(snapshot.getHitRatio()) + "%",
                 "Hits " + snapshot.getCacheHits() + " | Misses " + snapshot.getCacheMisses());
-        throughputCard.setMetric(throughput + " / sec", throughputInsight(throughput));
-        ratioCard.setMetric(numberFormat.format(snapshot.getHitRatio()) + "%", ratioInsight(snapshot.getHitRatio()));
         latencyCard.setMetric(numberFormat.format(snapshot.getAverageLatency()) + " ms",
-                latencyInsight(snapshot.getAverageLatency()));
+                "p50 " + numberFormat.format(stats.getP50LatencyMillis())
+                        + " | p95 " + numberFormat.format(stats.getP95LatencyMillis())
+                        + " | p99 " + numberFormat.format(stats.getP99LatencyMillis()) + " ms");
+        latencyCard.setToolTipText("End-to-end, last " + stats.getLatencySampleCount() + " requests: queue "
+                + numberFormat.format(stats.getAverageQueueWaitMillis()) + " ms + network "
+                + numberFormat.format(stats.getAverageNetworkMillis()) + " ms + processing "
+                + numberFormat.format(stats.getAverageProcessingMillis()) + " ms");
 
         liveStatusLabel.setText(systemStatus(snapshot));
         liveStatusLabel.setBackground(systemStatusColor(snapshot));
@@ -841,7 +851,7 @@ public class DashBoard extends JFrame {
         return "Backlog is building quickly.";
     }
 
-    private String throughputInsight(int throughput) {
+    private String throughputInsight(double throughput) {
         if (throughput == 0) {
             return "System is still warming up.";
         }
@@ -854,33 +864,9 @@ public class DashBoard extends JFrame {
         return "High processing intensity detected.";
     }
 
-    private String ratioInsight(double hitRatio) {
-        if (hitRatio < 30) {
-            return "Cache locality is still maturing.";
-        }
-        if (hitRatio < 60) {
-            return "Cache is helping, with headroom left.";
-        }
-        if (hitRatio < 80) {
-            return "Strong cache performance.";
-        }
-        return "Excellent cache reuse across traffic.";
-    }
 
-    private String latencyInsight(double latency) {
-        if (latency < 20) {
-            return "Very low average latency.";
-        }
-        if (latency < 60) {
-            return "Latency is comfortably controlled.";
-        }
-        if (latency < 100) {
-            return "Latency is acceptable but watchable.";
-        }
-        return "Latency pressure is becoming visible.";
-    }
 
-    private String buildHeroInsight(DashboardSnapshot snapshot, int throughput) {
+    private String buildHeroInsight(DashboardSnapshot snapshot, double throughput) {
         int activeServers = 0;
 
         for (ServerSnapshot server : snapshot.getServers()) {
@@ -892,7 +878,7 @@ public class DashBoard extends JFrame {
         String simulationMode = snapshot.isSimulationPaused() ? "Generator paused" : "Generator live";
         return activeServers + "/" + snapshot.getServers().size()
                + " servers healthy | "
-               + throughput + "/sec throughput | "
+               + numberFormat.format(throughput) + "/sec throughput | "
                + numberFormat.format(snapshot.getHitRatio()) + "% cache efficiency | "
                + simulationMode + " at " + snapshot.getConfiguredRatePerSecond() + " req/sec";
     }
@@ -1224,7 +1210,7 @@ public class DashBoard extends JFrame {
 
             g2.setColor(TEXT_MUTED);
             g2.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-            g2.drawString("Managed nodes glow brighter and can be clicked for deeper diagnostics.", 20, height - 10);
+            g2.drawString("Bright nodes are servers (click for details); small dark nodes are client entry points.", 20, height - 10);
 
             g2.dispose();
         }

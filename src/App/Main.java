@@ -13,10 +13,19 @@ import queue.RequestQueue;
 import ui.DashBoard;
 
 import javax.swing.SwingUtilities;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class Main {
+
+    /**
+     * Network nodes that host a server. Every other node is a client entry point, so each
+     * request crosses the network. Chosen so each client is at most 2 ms from its nearest
+     * server and has a second server a few ms further out.
+     */
+    private static final List<Integer> SERVER_NODES = List.of(2, 4, 5, 7);
 
     public static void main(String[] args) {
 
@@ -54,17 +63,20 @@ public class Main {
 
         network.displayGraph();
     
+        metrics stats = new metrics();
         RequestQueue requestQueue = new RequestQueue();
-        loadbalancer lb = new loadbalancer(network, requestQueue);
-        SimulationController simulation = new SimulationController(requestQueue);
+        loadbalancer lb = new loadbalancer(network, requestQueue, stats);
+        List<Integer> clientNodes = new ArrayList<>(network.getServers());
+        clientNodes.removeAll(SERVER_NODES);
+        SimulationController simulation = new SimulationController(requestQueue, stats, clientNodes);
 
-        for (int i = 0; i < 10; i++) {
-            server s = new server(i);
-            lb.addServer(s);
+        for (int nodeId : SERVER_NODES) {
+            lb.addServer(new server(nodeId));
         }
 
-        System.out.println("\nServers initialized.\n");
-        SystemMonitor.logEvent("SYSTEM", "10 application servers were registered with the balancer");
+        System.out.println("\nServers on nodes " + SERVER_NODES + "; clients enter at nodes " + clientNodes + "\n");
+        SystemMonitor.logEvent("SYSTEM", SERVER_NODES.size() + " servers registered on nodes " + SERVER_NODES
+                + "; " + clientNodes.size() + " client entry nodes");
 
         final DashBoard[] dashboard = new DashBoard[1];
         SwingUtilities.invokeLater(() -> dashboard[0] = new DashBoard(network, simulation));
@@ -98,7 +110,7 @@ public class Main {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(3000);
-                    metrics.printStats();
+                    stats.printStats();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (Exception e) {
@@ -117,11 +129,8 @@ public class Main {
                     if (dashboard[0] != null) {
                         dashboard[0].update(new DashboardSnapshot(
                                 requestQueue.size(),
-                                metrics.getTotalRequests(),
-                                metrics.getCacheHits(),
-                                metrics.getCacheMisses(),
-                                metrics.getAverageLatency(),
-                                metrics.getHitRatio(),
+                                requestQueue.capacity(),
+                                stats.snapshot(),
                                 simulation.isPaused(),
                                 simulation.getRequestsPerSecond(),
                                 lb.getServerSnapshots(),

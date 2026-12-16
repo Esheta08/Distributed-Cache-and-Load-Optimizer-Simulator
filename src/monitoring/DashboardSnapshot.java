@@ -1,5 +1,7 @@
 package monitoring;
 
+import Metrics.MetricsSnapshot;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -7,11 +9,8 @@ import java.util.List;
 public class DashboardSnapshot {
 
     private final int queueSize;
-    private final int totalRequests;
-    private final int cacheHits;
-    private final int cacheMisses;
-    private final double averageLatency;
-    private final double hitRatio;
+    private final int queueCapacity;
+    private final MetricsSnapshot metrics;
     private final boolean simulationPaused;
     private final int configuredRatePerSecond;
     private final List<ServerSnapshot> servers;
@@ -20,22 +19,16 @@ public class DashboardSnapshot {
 
     public DashboardSnapshot(
             int queueSize,
-            int totalRequests,
-            int cacheHits,
-            int cacheMisses,
-            double averageLatency,
-            double hitRatio,
+            int queueCapacity,
+            MetricsSnapshot metrics,
             boolean simulationPaused,
             int configuredRatePerSecond,
             List<ServerSnapshot> servers,
             List<SystemEvent> recentEvents,
             long capturedAtMillis) {
         this.queueSize = queueSize;
-        this.totalRequests = totalRequests;
-        this.cacheHits = cacheHits;
-        this.cacheMisses = cacheMisses;
-        this.averageLatency = averageLatency;
-        this.hitRatio = hitRatio;
+        this.queueCapacity = queueCapacity;
+        this.metrics = metrics;
         this.simulationPaused = simulationPaused;
         this.configuredRatePerSecond = configuredRatePerSecond;
         this.servers = Collections.unmodifiableList(new ArrayList<>(servers));
@@ -47,24 +40,36 @@ public class DashboardSnapshot {
         return queueSize;
     }
 
+    public int getQueueCapacity() {
+        return queueCapacity;
+    }
+
+    public MetricsSnapshot getMetrics() {
+        return metrics;
+    }
+
     public int getTotalRequests() {
-        return totalRequests;
+        return metrics.getCompletedRequests();
     }
 
     public int getCacheHits() {
-        return cacheHits;
+        return metrics.getCacheHits();
     }
 
     public int getCacheMisses() {
-        return cacheMisses;
+        return metrics.getCacheMisses();
     }
 
     public double getAverageLatency() {
-        return averageLatency;
+        return metrics.getAverageLatencyMillis();
     }
 
     public double getHitRatio() {
-        return hitRatio;
+        return metrics.getHitRatio();
+    }
+
+    public double getThroughputPerSecond() {
+        return metrics.getThroughputPerSecond();
     }
 
     public boolean isSimulationPaused() {

@@ -4,7 +4,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import Cache.LFUCache;
-import Metrics.metrics;
 import monitoring.SystemMonitor;
 
 public class server implements Comparable<server> {
@@ -117,28 +116,29 @@ public class server implements Comparable<server> {
         isActive = true;
     }
 
-    public String processRequest(int requestId) {
+    /** Records the end-to-end latency of the latest request this server completed. */
+    public void recordLatency(long latencyMillis) {
+        lastLatencyMillis.set(latencyMillis);
+    }
 
-        long start = System.currentTimeMillis();
+    /**
+     * Serves a request from cache, or does the (simulated) work on a miss and caches the result.
+     *
+     * @return true on a cache hit, false on a miss
+     */
+    public boolean processRequest(int requestId) {
+
         processedRequests.incrementAndGet();
-        metrics.recordRequest();
 
         int value = cache.get(requestId);
 
         if (value != -1) {
             cacheHits.incrementAndGet();
-            metrics.recordCacheHit();
             SystemMonitor.logEvent("CACHE_HIT", "Server " + serverID + " served request " + requestId + " from cache");
-
-            long latency = System.currentTimeMillis() - start;
-            lastLatencyMillis.set(latency);
-            metrics.recordLatency(latency);
-
-            return "CACHE HIT for request " + requestId + " on Server " + serverID;
+            return true;
         }
 
         cacheMisses.incrementAndGet();
-        metrics.recordCacheMiss();
         SystemMonitor.logEvent("CACHE_MISS",
                 "Server " + serverID + " processed request " + requestId + " after cache miss");
 
@@ -152,11 +152,7 @@ public class server implements Comparable<server> {
         int result = requestId * 10;
         cache.put(requestId, result);
 
-        long latency = System.currentTimeMillis() - start;
-        lastLatencyMillis.set(latency);
-        metrics.recordLatency(latency);
-
-        return "CACHE MISS -> processed request " + requestId + " on Server " + serverID;
+        return false;
     }
 
     @Override

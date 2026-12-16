@@ -1,5 +1,6 @@
 package LoadBalancer;
 
+import Metrics.metrics;
 import model.server;
 import model.request;
 import Routing.dijikstra;
@@ -22,8 +23,11 @@ public class loadbalancer {
     private dijikstra router;
 
     private RequestQueue requestQueue;
+    private final metrics stats;
 
-    public loadbalancer(graph network, RequestQueue queue) {
+    public loadbalancer(graph network, RequestQueue queue, metrics stats) {
+
+        this.stats = stats;
 
         serverQueue = new PriorityQueue<>();
         serverList = new ArrayList<>();
@@ -43,6 +47,7 @@ public class loadbalancer {
 
         server chosenServer = null;
         int bestScore = Integer.MAX_VALUE;
+        int chosenNetworkLatency = 0;
 
         synchronized (this) {
 
@@ -51,7 +56,7 @@ public class loadbalancer {
                 return;
             }
 
-            int source = req.getRequestID() % network.getSize();
+            int source = req.getOriginNode();
             Map<Integer, Integer> distances = router.shortestPath(network, source);
 
             for (server s : serverList) {
@@ -74,6 +79,7 @@ public class loadbalancer {
                 if (score < bestScore) {
                     bestScore = score;
                     chosenServer = s;
+                    chosenNetworkLatency = latency;
                 }
             }
         }
@@ -84,19 +90,23 @@ public class loadbalancer {
 
             if (req.getRetryCount() < 3) {
                 req.incrementRetry();
+                stats.recordRetry();
 
                 try {
                     Thread.sleep(200);
                 } catch (InterruptedException e) {
+                    stats.recordDropped();
                     Thread.currentThread().interrupt();
                     return;
                 }
 
                 if (!requestQueue.addRequest(req)) {
+                    stats.recordDropped();
                     System.out.println("Queue full, dropping retried request: " + req);
                     SystemMonitor.logEvent("SERVER", "Dropped " + req + " on retry: queue full");
                 }
             } else {
+                stats.recordDropped();
                 System.out.println("Dropping request after max retries: " + req);
                 SystemMonitor.logEvent("SERVER", "Dropped " + req + " after max retries");
             }
@@ -112,8 +122,32 @@ public class loadbalancer {
         chosenServer.increaseLoad();
 
         try {
-            String result = chosenServer.processRequest(req.getRequestID());
-            System.out.println(result);
+            // Simulate the network hop: the shortest-path distance, taken as milliseconds.
+            // The server counts as busy meanwhile, so load-aware scoring sees in-flight hops.
+            long networkStart = stats.now();
+            try {
+                Thread.sleep(chosenNetworkLatency);
+            } catch (InterruptedException e) {
+                stats.recordDropped();
+                Thread.currentThread().interrupt();
+                return;
+            }
+
+            long processingStart = stats.now();
+            boolean cacheHit = chosenServer.processRequest(req.getRequestID());
+            long completedAt = stats.now();
+
+            // Queue wait runs from creation to the start of the hop, so it also covers retry
+            // back-off and server selection; the three stages add up to the end-to-end time.
+            long queueWait = Math.max(0, networkStart - req.getCreatedAtNanos());
+            long networkTime = processingStart - networkStart;
+            long processingTime = completedAt - processingStart;
+            stats.recordCompletion(cacheHit, queueWait, networkTime, processingTime);
+
+            long totalMillis = (queueWait + networkTime + processingTime) / 1_000_000;
+            chosenServer.recordLatency(totalMillis);
+            System.out.println((cacheHit ? "CACHE HIT" : "CACHE MISS") + " for " + req
+                    + " on Server " + chosenServer.getserverID() + " in " + totalMillis + " ms");
 
             if (Math.random() < 0.01) {
                 chosenServer.failServer();
