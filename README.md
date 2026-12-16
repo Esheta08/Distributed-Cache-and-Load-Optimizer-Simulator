@@ -23,4 +23,23 @@ Metrics
 Tech Stack  
 Java, Multithreading, Data Structures, Graph Algorithms, Java Swing 
 
+Build and run  
+Requires JDK 19 or newer. Maven itself is not needed: the included wrapper (`mvnw`, or `mvnw.cmd` on Windows) downloads it on first use.
+
+```bash
+./mvnw verify                 # compile and run the tests
+./mvnw exec:java              # start the simulator and dashboard
+java -jar target/distributed-cache-load-optimizer-0.1.0-SNAPSHOT.jar   # or run the packaged jar
+```
+
+Configuration  
+Default settings live in `src/main/resources/simulator.properties`: the network links, which nodes host servers, cache size, load weight, failure rate, recovery time, queue size, worker threads, and generator rate. To change any of them, write a file with just those keys and pass it as the first argument:
+
+```bash
+printf 'servers.cacheCapacity = 8\nworkers.threads = 4\n' > my.properties
+java -jar target/distributed-cache-load-optimizer-0.1.0-SNAPSHOT.jar my.properties
+./mvnw exec:java -Dexec.args=my.properties
+```
+
+
 

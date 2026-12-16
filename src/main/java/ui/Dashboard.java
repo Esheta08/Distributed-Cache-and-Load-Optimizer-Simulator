@@ -1,5 +1,6 @@
 package ui;
 
+import config.SimulationConfig;
 import routing.Graph;
 import simulation.SimulationController;
 import metrics.MetricsSnapshot;
@@ -134,7 +135,7 @@ public class Dashboard extends JFrame {
         updatedAtLabel = createBodyLabel("Waiting for telemetry...");
         insightLabel = createBodyLabel("Topology-aware routing insights will appear here once traffic starts flowing.");
         controlStateLabel = createPillLabel();
-        rateLabel = createBodyLabel("10 req/sec");
+        rateLabel = createBodyLabel(simulationController.getRequestsPerSecond() + " req/sec");
         serverSummaryLabel = createBodyLabel("No server telemetry yet.");
 
         startPauseButton = createActionButton("Pause Simulation", ACCENT_GREEN);
@@ -923,7 +924,8 @@ public class Dashboard extends JFrame {
     }
 
     private JSlider createRateSlider() {
-        JSlider slider = new JSlider(1, 25, 10);
+        JSlider slider = new JSlider(SimulationConfig.MIN_RATE, SimulationConfig.MAX_RATE,
+                simulationController.getRequestsPerSecond());
         slider.setOpaque(false);
         slider.setPaintTicks(true);
         slider.setPaintLabels(false);
@@ -1327,6 +1329,16 @@ public class Dashboard extends JFrame {
                     {0.92, 0.44},
                     {0.60, 0.10}
             };
+
+            // The hand-placed layout above is for the default 10-node network; other networks
+            // from a settings file get an evenly spaced ellipse instead.
+            if (networkNodes.size() > normalized.length) {
+                normalized = new double[networkNodes.size()][];
+                for (int i = 0; i < networkNodes.size(); i++) {
+                    double angle = 2 * Math.PI * i / networkNodes.size() - Math.PI / 2;
+                    normalized[i] = new double[] { 0.5 + 0.45 * Math.cos(angle), 0.5 + 0.5 * Math.sin(angle) };
+                }
+            }
 
             double minY = Double.MAX_VALUE;
             double maxY = -Double.MAX_VALUE;

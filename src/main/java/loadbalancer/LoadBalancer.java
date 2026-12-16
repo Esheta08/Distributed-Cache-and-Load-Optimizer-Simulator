@@ -21,12 +21,6 @@ import java.util.concurrent.TimeUnit;
 
 public class LoadBalancer {
 
-    /** How long a failed server stays down before it is brought back. */
-    public static final long DEFAULT_RECOVERY_MILLIS = 5000;
-
-    /** Chance that a server fails right after completing a request. */
-    private static final double FAILURE_PROBABILITY = 0.01;
-
     // Read on every request, written only when servers are added: copy-on-write needs no lock.
     private final List<Server> serverList = new CopyOnWriteArrayList<>();
 
@@ -35,17 +29,24 @@ public class LoadBalancer {
 
     private final RequestQueue requestQueue;
     private final Metrics stats;
+    private final int loadWeight;
+    private final double failureProbability;
     private final long recoveryMillis;
     private final ScheduledExecutorService recoveryScheduler;
 
-    /** The network must be fully built before the balancer is created; routes are precomputed here. */
-    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats) {
-        this(network, queue, stats, DEFAULT_RECOVERY_MILLIS);
-    }
-
-    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats, long recoveryMillis) {
+    /**
+     * The network must be fully built before the balancer is created; routes are precomputed here.
+     *
+     * @param loadWeight         score added per request in flight on a server (score = latency + weight x load)
+     * @param failureProbability chance a server fails right after completing a request (0 disables failures)
+     * @param recoveryMillis     how long a failed server stays down
+     */
+    public LoadBalancer(Graph network, RequestQueue queue, Metrics stats,
+                        int loadWeight, double failureProbability, long recoveryMillis) {
         this.requestQueue = queue;
         this.stats = stats;
+        this.loadWeight = loadWeight;
+        this.failureProbability = failureProbability;
         this.recoveryMillis = recoveryMillis;
         this.distanceTable = computeAllShortestPaths(network);
 
@@ -124,7 +125,7 @@ public class LoadBalancer {
             }
 
             int load = s.getCurrentLoad();
-            int score = latency + (load * 5);
+            int score = latency + (load * loadWeight);
 
             if (score < bestScore) {
                 bestScore = score;
@@ -198,7 +199,7 @@ public class LoadBalancer {
             System.out.println((cacheHit ? "CACHE HIT" : "CACHE MISS") + " for " + req
                     + " on Server " + chosenServer.getServerId() + " in " + totalMillis + " ms");
 
-            if (Math.random() < FAILURE_PROBABILITY) {
+            if (failureProbability > 0 && Math.random() < failureProbability) {
                 failServer(chosenServer);
             }
         } finally {

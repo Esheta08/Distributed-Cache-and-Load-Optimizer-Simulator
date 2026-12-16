@@ -1,5 +1,6 @@
 package simulation;
 
+import config.SimulationConfig;
 import metrics.Metrics;
 import model.Request;
 import monitoring.SystemMonitor;
@@ -11,12 +12,10 @@ import java.util.Random;
 
 public class SimulationController {
 
-    private static final int MIN_RATE = 1;
-    private static final int MAX_RATE = 25;
-
     private final RequestQueue queue;
     private final Metrics stats;
     private final List<Integer> originNodes;
+    private final int keyCount;
     private final Random rand;
     private final Object pauseLock;
 
@@ -24,17 +23,26 @@ public class SimulationController {
     private volatile boolean started;
     private volatile int requestsPerSecond;
 
-    /** @param clientNodes network nodes requests enter from; each request picks one at random. */
-    public SimulationController(RequestQueue queue, Metrics stats, List<Integer> clientNodes) {
+    /**
+     * @param clientNodes          network nodes requests enter from; each request picks one at random
+     * @param keyCount             requests ask for keys 1..keyCount
+     * @param initialRatePerSecond starting generator rate
+     */
+    public SimulationController(RequestQueue queue, Metrics stats, List<Integer> clientNodes,
+                                int keyCount, int initialRatePerSecond) {
         this.queue = queue;
         this.stats = stats;
         this.originNodes = new ArrayList<>(clientNodes);
         if (originNodes.isEmpty()) {
             throw new IllegalArgumentException("need at least one client node for requests to enter from");
         }
+        if (keyCount < 1) {
+            throw new IllegalArgumentException("keyCount must be at least 1");
+        }
+        this.keyCount = keyCount;
         this.rand = new Random();
         this.pauseLock = new Object();
-        this.requestsPerSecond = 10;
+        this.requestsPerSecond = clampRate(initialRatePerSecond);
     }
 
     public void startSimulation() {
@@ -49,7 +57,7 @@ public class SimulationController {
                 try {
                     waitIfPaused();
 
-                    int id = rand.nextInt(20) + 1;
+                    int id = rand.nextInt(keyCount) + 1;
                     int priority = rand.nextInt(5) + 1;
                     // Where the request enters the network is independent of the key it asks for.
                     int origin = originNodes.get(rand.nextInt(originNodes.size()));
@@ -121,7 +129,11 @@ public class SimulationController {
     }
 
     public void setRequestsPerSecond(int requestsPerSecond) {
-        this.requestsPerSecond = Math.max(MIN_RATE, Math.min(MAX_RATE, requestsPerSecond));
+        this.requestsPerSecond = clampRate(requestsPerSecond);
         SystemMonitor.logEvent("SYSTEM", "Simulation rate adjusted to " + this.requestsPerSecond + " req/sec");
+    }
+
+    private static int clampRate(int rate) {
+        return Math.max(SimulationConfig.MIN_RATE, Math.min(SimulationConfig.MAX_RATE, rate));
     }
 }

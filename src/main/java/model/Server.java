@@ -20,18 +20,18 @@ public class Server {
     private final AtomicInteger cacheMisses;
     private final AtomicLong lastLatencyMillis;
 
-    private final int capacity = 2;
     private final AtomicBoolean active = new AtomicBoolean(true);
     private final LFUCache cache;
 
-    public Server(int serverId) {
+    /** @param cacheCapacity entries this server's LFU cache holds */
+    public Server(int serverId, int cacheCapacity) {
         this.serverId = serverId;
         this.activeLoad = new AtomicInteger(0);
         this.processedRequests = new AtomicInteger(0);
         this.cacheHits = new AtomicInteger(0);
         this.cacheMisses = new AtomicInteger(0);
         this.lastLatencyMillis = new AtomicLong(0);
-        this.cache = new LFUCache(capacity);
+        this.cache = new LFUCache(cacheCapacity);
     }
 
     public int getServerId() {

@@ -1,6 +1,7 @@
 
 package app;
 
+import config.SimulationConfig;
 import loadbalancer.LoadBalancer;
 import metrics.Metrics;
 import routing.Graph;
@@ -13,70 +14,67 @@ import queue.RequestQueue;
 import ui.Dashboard;
 
 import javax.swing.SwingUtilities;
-import java.util.ArrayList;
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * Starts the simulator. Usage: {@code java -jar <jar> [settings.properties]}. The optional file
+ * overrides any of the bundled defaults (see simulator.properties).
+ */
 public class Main {
 
-    /**
-     * Network nodes that host a server. Every other node is a client entry point, so each
-     * request crosses the network. Chosen so each client is at most 2 ms from its nearest
-     * server and has a second server a few ms further out.
-     */
-    private static final List<Integer> SERVER_NODES = List.of(2, 4, 5, 7);
-
     public static void main(String[] args) {
+
+        SimulationConfig config;
+        try {
+            config = args.length > 0 ? SimulationConfig.load(Path.of(args[0])) : SimulationConfig.defaults();
+        } catch (NoSuchFileException e) {
+            System.err.println("Settings file not found: " + args[0]);
+            System.exit(2);
+            return;
+        } catch (IOException e) {
+            System.err.println("Cannot read settings file " + args[0] + ": " + e.getMessage());
+            System.exit(2);
+            return;
+        } catch (IllegalArgumentException e) {
+            System.err.println("Invalid settings: " + e.getMessage());
+            System.exit(2);
+            return;
+        }
 
         System.out.println("===== Distributed Cache & Intelligent Load Optimizer =====\n");
         SystemMonitor.logEvent("SYSTEM", "Distributed Cache Load Optimizer boot sequence started");
 
         Graph network = new Graph();
-
-        for (int i = 0; i < 10; i++) {
-            network.addNode(i);
+        for (int node : config.nodes()) {
+            network.addNode(node);
         }
-
-        network.addConnection(0, 1, 4);
-        network.addConnection(0, 2, 2);
-        network.addConnection(1, 2, 1);
-        network.addConnection(1, 3, 5);
-        network.addConnection(2, 3, 8);
-
-        network.addConnection(2, 4, 3);
-        network.addConnection(3, 5, 2);
-        network.addConnection(4, 5, 4);
-        network.addConnection(4, 6, 6);
-        network.addConnection(5, 7, 3);
-
-        network.addConnection(6, 7, 1);
-        network.addConnection(6, 8, 7);
-        network.addConnection(7, 8, 2);
-        network.addConnection(8, 9, 3);
-
-        network.addConnection(0, 9, 10);
-        network.addConnection(1, 7, 6);
-        network.addConnection(2, 8, 5);
-        network.addConnection(3, 9, 4);
-        network.addConnection(5, 9, 2);
+        for (SimulationConfig.Link link : config.links()) {
+            network.addConnection(link.from(), link.to(), link.latencyMillis());
+        }
 
         network.displayGraph();
-    
-        Metrics stats = new Metrics();
-        RequestQueue requestQueue = new RequestQueue();
-        LoadBalancer lb = new LoadBalancer(network, requestQueue, stats);
-        List<Integer> clientNodes = new ArrayList<>(network.getNodes());
-        clientNodes.removeAll(SERVER_NODES);
-        SimulationController simulation = new SimulationController(requestQueue, stats, clientNodes);
 
-        for (int nodeId : SERVER_NODES) {
-            lb.addServer(new Server(nodeId));
+        Metrics stats = new Metrics();
+        RequestQueue requestQueue = new RequestQueue(config.queueCapacity());
+        LoadBalancer lb = new LoadBalancer(network, requestQueue, stats,
+                config.loadWeight(), config.failureProbability(), config.recoveryMillis());
+        List<Integer> serverNodes = config.serverNodes();
+        List<Integer> clientNodes = config.clientNodes();
+        SimulationController simulation = new SimulationController(requestQueue, stats, clientNodes,
+                config.keyCount(), config.initialRatePerSecond());
+
+        for (int nodeId : serverNodes) {
+            lb.addServer(new Server(nodeId, config.cacheCapacity()));
         }
 
-        System.out.println("\nServers on nodes " + SERVER_NODES + "; clients enter at nodes " + clientNodes + "\n");
-        SystemMonitor.logEvent("SYSTEM", SERVER_NODES.size() + " servers registered on nodes " + SERVER_NODES
+        System.out.println("\nServers on nodes " + serverNodes + "; clients enter at nodes " + clientNodes + "\n");
+        SystemMonitor.logEvent("SYSTEM", serverNodes.size() + " servers registered on nodes " + serverNodes
                 + "; " + clientNodes.size() + " client entry nodes");
 
         // Set on the Swing thread, read by the refresh thread: AtomicReference makes the write visible.
@@ -85,9 +83,9 @@ public class Main {
 
         simulation.startSimulation();
 
-        ExecutorService executor = Executors.newFixedThreadPool(6);
+        ExecutorService executor = Executors.newFixedThreadPool(config.workerThreads());
 
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < config.workerThreads(); i++) {
             executor.submit(() -> {
 
                 while (!Thread.currentThread().isInterrupted()) {
