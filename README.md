@@ -39,7 +39,7 @@ What the numbers show:
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     G["Request generator<br/>Zipf keys, random client node"] --> Q["Bounded priority queue<br/>priority, then FIFO"]
     Q --> W["Worker pool"]
     W --> LB["Load balancer"]
